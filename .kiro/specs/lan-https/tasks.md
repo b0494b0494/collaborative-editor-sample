@@ -23,7 +23,7 @@
   - Done when the LAN build uses no fixed host or port and local development is unchanged
   - _Requirements: 1.1, 1.4_
 - [x] 2.3 Add the Caddyfile and `npm run lan`
-  - The Caddyfile has not been run: Caddy is not installed
+  - Run on this computer with a copy of Caddy 2.11.9 in `.tools/`
   - Done when each refusal is tested and the safe settings override the shell
   - _Requirements: 1.2, 1.3, 2.2, 2.5, 3.1, 3.2, 4.1, 4.2_
 - [x] 2.5 Run the server under the Node permission model by default, with movable ports
@@ -38,7 +38,7 @@
 - [x] 3.1 Document setup, certificate trust and removal
   - Done when the README covers install, start, trust, removal and the risk of trusting the authority
   - _Requirements: 3.3, 3.4_
-- [ ] 3.2 Check HTTPS on this computer (needs Caddy installed)
+- [x] 3.2 Check HTTPS on this computer (needs Caddy installed)
   - Redirect, sign-in, live editing, and that ports 3001 and 1234 are closed on the LAN address
   - _Requirements: 1.1, 1.2, 1.3, 2.1_
 - [ ] 3.3 Check from a second device (operator)

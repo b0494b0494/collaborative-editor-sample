@@ -13,3 +13,4 @@ build/
 deploy/dist/
 database-backup-*.db
 data/
+.tools/

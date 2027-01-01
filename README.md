@@ -73,6 +73,8 @@ Other devices on your home or office network can use the editor. [Caddy](https:/
 brew install caddy
 ```
 
+To keep it inside the project instead, unpack the `mac_arm64` (or your platform's) archive from [Caddy's releases](https://github.com/caddyserver/caddy/releases) so that `.tools/caddy` exists, after checking it against the release's checksum file. Its certificate authority is then in `.tools/data/caddy/pki/authorities/local/`, including the private key, so do not share the `.tools` folder.
+
 ```bash
 LAN_HOST=my-mac.local npm run lan -- users add alice
 ```

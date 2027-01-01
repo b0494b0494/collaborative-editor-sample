@@ -2,7 +2,7 @@
 // Node's permission model, or inside a Lima VM when LAN_VM=true.
 // `npm run lan -- users add NAME` manages accounts. With a VM, `-- backup` copies the database out.
 import { spawn, spawnSync } from 'child_process';
-import { mkdirSync, realpathSync } from 'fs';
+import { existsSync, mkdirSync, realpathSync } from 'fs';
 import { isIP } from 'net';
 import { fileURLToPath } from 'url';
 import { dirname, join, resolve } from 'path';
@@ -10,6 +10,10 @@ import { dirname, join, resolve } from 'path';
 const deploy = dirname(fileURLToPath(import.meta.url));
 const root = join(deploy, '..');
 export const VM = 'collab-editor';
+
+// A copy of Caddy kept inside the project, like a virtual environment, is preferred
+const tools = join(root, '.tools');
+const localCaddy = join(tools, 'caddy');
 
 const HOST_NAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i;
 
@@ -22,7 +26,7 @@ export function problems(env, hasCommand) {
   else if (host === 'localhost' || host.startsWith('127.') || host === '0.0.0.0') {
     found.push('LAN_HOST must be an address that other devices can reach');
   }
-  if (!hasCommand('caddy')) found.push('Caddy is not installed: brew install caddy');
+  if (!hasCommand('caddy')) found.push('Caddy is not installed: put it in .tools/ or run brew install caddy');
   if (env.LAN_VM === 'true' && !hasCommand('limactl')) found.push('Lima is not installed: brew install lima');
   return found;
 }
@@ -60,7 +64,8 @@ export function permissionArgs(serverDir, data) {
   ];
 }
 
-const hasCommand = (name) => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', name]).status === 0;
+const hasCommand = (name) =>
+  (name === 'caddy' && existsSync(localCaddy)) || spawnSync('sh', ['-c', 'command -v "$1"', 'sh', name]).status === 0;
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: 'inherit', cwd: root, ...options });
@@ -127,10 +132,12 @@ function startServer(host) {
 
 function start(host) {
   const server = startServer(host);
-  const caddy = spawn('caddy', ['run', '--config', join(deploy, 'Caddyfile'), '--adapter', 'caddyfile'], {
+  const caddy = spawn(existsSync(localCaddy) ? localCaddy : 'caddy', ['run', '--config', join(deploy, 'Caddyfile'), '--adapter', 'caddyfile'], {
     stdio: 'inherit',
     env: {
       ...process.env,
+      // With the project copy, its certificate authority also stays in the project folder
+      ...(existsSync(localCaddy) && { XDG_DATA_HOME: join(tools, 'data'), XDG_CONFIG_HOME: join(tools, 'config') }),
       LAN_HOST: host,
       CLIENT_DIST: join(deploy, 'dist'),
       API_PORT: ports(process.env).PORT,

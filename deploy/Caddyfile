@@ -25,7 +25,7 @@ https://{$LAN_HOST} {
 		reverse_proxy 127.0.0.1:{$WS_PORT}
 	}
 	handle {
-		root * {$CLIENT_DIST}
+		root * "{$CLIENT_DIST}"
 		try_files {path} /index.html
 		file_server
 	}

@@ -96,4 +96,4 @@ The documentation states that a trusted device accepts any certificate this auth
 ## Open items
 - Neither Caddy nor Lima is installed on this computer. Installing them is the operator's decision. Lima downloads a Linux image on first start
 - The VM's real memory use, and that forwarded ports stay on loopback, are checked during implementation
-- Binding ports 80 and 443 without administrator rights, and the Caddy directives above, are confirmed against the installed version during implementation
+- Confirmed with Caddy 2.11.9 on macOS: ports 80 and 443 need no administrator rights, and a forwarded address sent by a client is ignored
