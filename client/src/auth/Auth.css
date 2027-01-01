@@ -49,3 +49,11 @@
 [role='alert'] {
   color: #b00020;
 }
+.share-dialog .password-form {
+  flex-direction: column;
+}
+.password-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

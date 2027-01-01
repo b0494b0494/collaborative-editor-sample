@@ -1,8 +1,11 @@
 // The session cookie is only sent when the page and the API use the same host name,
-// so the addresses follow the page unless configured
-export const API_URL = import.meta.env.VITE_API_URL || `${location.protocol}//${location.hostname}:3001`;
-export const WS_URL =
-  import.meta.env.VITE_WS_URL || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.hostname}:1234`;
+// so the addresses follow the page unless configured. A LAN build is served by one
+// HTTPS proxy, so it uses the page's own origin.
+const sameOrigin = import.meta.env.VITE_SAME_ORIGIN === 'true';
+export const API_URL = sameOrigin ? '' : import.meta.env.VITE_API_URL || `${location.protocol}//${location.hostname}:3001`;
+export const WS_URL = sameOrigin
+  ? `wss://${location.host}/ws`
+  : import.meta.env.VITE_WS_URL || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.hostname}:1234`;
 
 export const SIGNED_OUT_EVENT = 'signed-out';
 

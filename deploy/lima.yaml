@@ -1,0 +1,40 @@
+# Small VM for the app server and database. Caddy runs outside it, on the host.
+images:
+  - location: https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img
+    arch: aarch64
+  - location: https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img
+    arch: x86_64
+cpus: 2
+memory: 2GiB
+disk: 10GiB
+# Nothing from the host, including the home folder, is visible inside
+mounts: []
+containerd:
+  system: false
+  user: false
+portForwards:
+  - guestPort: 3001
+    hostIP: 127.0.0.1
+  - guestPort: 1234
+    hostIP: 127.0.0.1
+  # Nothing else is forwarded
+  - guestIP: 0.0.0.0
+    guestPortRange: [1, 65535]
+    ignore: true
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+      command -v node >/dev/null && exit 0
+      apt-get update
+      apt-get install -y ca-certificates curl xz-utils build-essential python3
+      # Official Node.js release, checked against its published checksums
+      base=https://nodejs.org/dist/latest-v24.x
+      arch=$(uname -m | sed 's/aarch64/arm64/; s/x86_64/x64/')
+      cd /tmp
+      curl -fsSLO "$base/SHASUMS256.txt"
+      file=$(grep -o "node-v[0-9.]*-linux-$arch.tar.xz" SHASUMS256.txt)
+      curl -fsSLO "$base/$file"
+      grep " $file\$" SHASUMS256.txt | sha256sum -c -
+      tar -xJf "$file" -C /usr/local --strip-components=1

@@ -45,7 +45,12 @@ export async function startServer({
   assistant = {},
   recheckMs = 5000,
   cookieSecure = false,
+  trustProxy = false,
 }) {
+  // A forwarded address can be believed only when nothing but a local proxy can connect
+  if (trustProxy && !['127.0.0.1', '::1', 'localhost'].includes(host)) {
+    throw new Error('TRUST_PROXY needs HOST to be a loopback address');
+  }
   const db = new Database(dbPath);
   migrate(db);
   const sessions = createSessions(db);
@@ -152,6 +157,7 @@ export async function startServer({
 
   const app = express();
   app.disable('x-powered-by');
+  if (trustProxy) app.set('trust proxy', 'loopback');
 
   // Reject browser requests from other sites before they reach any handler
   app.use((req, res, next) => {
@@ -173,10 +179,16 @@ export async function startServer({
     }
     next();
   });
-  const signedIn = requireSession(sessions);
+  const signedIn = requireSession(sessions, cookieSecure);
   const onSignOut = (tokenHash) =>
     disconnect((ws) => ws.session?.tokenHash === tokenHash, CLOSE_SIGNED_OUT, 'Signed out');
-  app.use('/api/auth', createAuthRouter({ db, sessions, onSignOut, cookieSecure }));
+  const onPasswordChange = (userId, keepTokenHash) =>
+    disconnect(
+      (ws) => ws.session?.userId === userId && ws.session.tokenHash !== keepTokenHash,
+      CLOSE_SIGNED_OUT,
+      'Password changed',
+    );
+  app.use('/api/auth', createAuthRouter({ db, sessions, onSignOut, onPasswordChange, cookieSecure }));
   // Mounted before the small global body limit because it accepts whole documents
   app.use('/api/assistant', signedIn, createAssistantRouter(assistant));
   app.use('/api/documents', signedIn);
@@ -257,7 +269,7 @@ export async function startServer({
     maxPayload: MAX_WS_PAYLOAD,
     // Browsers always send Origin, which blocks cross-site WebSocket hijacking
     verifyClient: ({ origin, req }) =>
-      (!origin || allowedOrigins.includes(origin)) && Boolean(sessions.lookup(readToken(req.headers.cookie))),
+      (!origin || allowedOrigins.includes(origin)) && Boolean(sessions.lookup(readToken(req.headers.cookie, cookieSecure))),
   });
 
   // Drops awareness entries that claim another account's name or another connection's client
@@ -315,7 +327,7 @@ export async function startServer({
     try {
       // The Host header is client-controlled, so it is not used to parse the URL
       docId = new URL(req.url, 'http://localhost').searchParams.get('doc');
-      ws.session = sessions.lookup(readToken(req.headers.cookie));
+      ws.session = sessions.lookup(readToken(req.headers.cookie, cookieSecure));
       if (!ws.session) return ws.close(CLOSE_SIGNED_OUT, 'Signed out');
       if (!docId || !roleFor(ws.session.userId, docId)) return ws.close(CLOSE_NOT_FOUND, 'Document not found');
       ws.docId = docId;

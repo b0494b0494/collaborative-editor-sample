@@ -56,10 +56,44 @@ With Docker, run `docker compose exec server node users.js add alice` instead.
 | `passwd NAME` | Set a new password, end the user's sessions, and re-enable a disabled account |
 | `disable NAME` | Block sign-in and end the user's sessions |
 | `claim NAME` | Give every document without an owner to this account |
+| `logout-all` | End every session |
+| `events` | Show recent sign-ins and failures |
+
+Users change their own password with **Password** in the sidebar.
 
 Documents created before accounts existed have no owner and are hidden until you run `claim`. Back up `server/database.db` before upgrading.
 
 A document is visible to its owner and to the users the owner adds with **Share**. Shared users can read and edit. Only the owner can delete or share.
+
+## LAN access over HTTPS
+
+Other devices on your home or office network can use the editor. The app runs in a small Linux VM ([Lima](https://lima-vm.io), 2 GiB, no access to your files), and [Caddy](https://caddyserver.com) on this computer serves it over HTTPS. Do not forward ports to it from the internet.
+
+```bash
+brew install caddy lima
+```
+
+```bash
+LAN_HOST=my-mac.local npm run lan
+```
+
+`LAN_HOST` is the name or IPv4 address other devices will open. The first start downloads a Linux image and Node.js. Only committed files are copied into the VM. Press Ctrl+C to stop both. The AI assistant is off in this mode.
+
+Accounts live in the VM's own database:
+
+```bash
+limactl shell --workdir=/ collab-editor sh -c 'cd "$HOME/app/server" && DB_DIR="$HOME/data" node users.js add alice'
+```
+
+Back up the database to this folder with `npm run lan -- backup`. Deleting the VM deletes the database.
+
+### Trusting the certificate
+
+Caddy creates its own certificate authority on this computer. Copy only the **root certificate** (`root.crt`, on macOS in `~/Library/Application Support/Caddy/pki/authorities/local/`) to each device and mark it as trusted. Never copy `root.key`.
+
+A device that trusts this authority accepts any certificate it signs, **for any website**. Anyone who controls this computer could then impersonate websites to that device. Trust it only on devices you manage.
+
+To undo: remove the certificate from each device, stop LAN mode, delete the `Caddy/pki/authorities/local` folder, and run `limactl delete collab-editor` after backing up.
 
 ## Tests
 

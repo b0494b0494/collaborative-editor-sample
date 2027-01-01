@@ -27,6 +27,8 @@ export function disableUser(db, name) {
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
 }
 
+export const endAllSessions = (db) => db.prepare('DELETE FROM sessions').run().changes;
+
 export function claimDocuments(db, name) {
   const { id } = findUser(db, name);
   return db.prepare('UPDATE documents SET owner_id = ? WHERE owner_id IS NULL').run(id).changes;

@@ -8,3 +8,7 @@ server/node_modules/
 dist/
 build/
 *.log
+
+# LAN mode
+deploy/dist/
+database-backup-*.db

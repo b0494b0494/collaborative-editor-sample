@@ -20,6 +20,13 @@ export function migrate(db) {
       user_id INTEGER NOT NULL,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS auth_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at TEXT NOT NULL,
+      name TEXT NOT NULL,
+      address TEXT NOT NULL,
+      kind TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS shares (
       document_id TEXT NOT NULL,
       user_id INTEGER NOT NULL,

@@ -1,0 +1,42 @@
+# Implementation Plan
+
+- [x] 1. Authentication
+- [x] 1.1 Replace the throttle with the three counters
+  - Done when tests cover each counter, expiry, and that success clears only the name-and-address counter
+  - _Requirements: 5.2, 5.3_
+- [x] 1.2 Add sign-in records and the `events` and `logout-all` commands
+  - Done when tests show no password or unknown name is stored, and `logout-all` disconnects open sessions
+  - _Requirements: 5.4, 5.6_
+- [x] 1.3 Add password change to the server and the client
+  - Done when other sessions end and the old password no longer works
+  - _Requirements: 5.1_
+- [x] 1.4 Use the `__Host-` cookie name when cookies are secure
+  - Done when tests check the cookie attributes in both modes
+  - _Requirements: 2.1, 5.5_
+
+- [ ] 2. LAN entry point
+- [x] 2.1 Trust the forwarded address from loopback only
+  - Refuse to start with `TRUST_PROXY` and a host that is not loopback
+  - Done when tests cover the honored address, per-device limits and the refusal
+  - _Requirements: 2.3, 2.4, 2.5_
+- [x] 2.2 Build the client for one address
+  - Done when the LAN build uses no fixed host or port and local development is unchanged
+  - _Requirements: 1.1, 1.4_
+- [x] 2.3 Add the Caddyfile and `npm run lan`
+  - The Caddyfile has not been run: Caddy is not installed
+  - Done when each refusal is tested and the safe settings override the shell
+  - _Requirements: 1.2, 1.3, 2.2, 2.5, 3.1, 3.2, 4.1, 4.2_
+- [ ] 2.4 Add the virtual machine (needs Lima installed)
+  - No host mounts, 2 GiB limit, ports forwarded to loopback only, backup command
+  - Done when the app runs in the VM, its memory use is recorded, and the ports are closed on the LAN address
+  - _Requirements: 1.2, 4.3_
+
+- [ ] 3. Documentation and validation
+- [x] 3.1 Document setup, certificate trust and removal
+  - Done when the README covers install, start, trust, removal and the risk of trusting the authority
+  - _Requirements: 3.3, 3.4_
+- [ ] 3.2 Check HTTPS on this computer (needs Caddy and Lima installed)
+  - Redirect, sign-in, live editing, and that ports 3001 and 1234 are closed on the LAN address
+  - _Requirements: 1.1, 1.2, 1.3, 2.1_
+- [ ] 3.3 Check from a second device (operator)
+  - _Requirements: 1.1, 3.3_
