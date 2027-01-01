@@ -74,7 +74,7 @@ function App() {
       </div>
       <div className="main-content">
         {currentDocId ? (
-          <Editor docId={currentDocId} />
+          <Editor key={currentDocId} docId={currentDocId} />
         ) : (
           <div className="empty-state">
             <h2>Select a document or create a new one to start editing</h2>

@@ -4,17 +4,25 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch index.js",
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test",
+    "eval": "node evals/run.js"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "ws": "^8.14.2",
-    "yjs": "^13.6.8",
-    "y-protocols": "^1.0.6",
-    "lib0": "^0.2.88",
-    "better-sqlite3": "^9.2.2",
-    "uuid": "^9.0.1",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "better-sqlite3": "^13.2.0",
     "cors": "^2.8.5",
-    "ioredis": "^5.3.2"
+    "express": "^4.18.2",
+    "ioredis": "^5.3.2",
+    "lib0": "^0.2.88",
+    "ws": "^8.14.2",
+    "y-protocols": "^1.0.6",
+    "yjs": "^13.6.8"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "y-websocket": "^3.0.0"
   }
 }

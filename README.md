@@ -40,6 +40,55 @@ npm run install:all
 npm run dev
 ```
 
+## Tests
+
+No network or API key is needed.
+
+```bash
+cd server && npm test
+cd client && npm test
+```
+
+## AI assistant (optional)
+
+Type an instruction, review each proposed edit, and accept the ones you want. It is off by default. By default it uses a model on your own computer, so document text stays there and there is no API cost.
+
+Start a model server. With [llama.cpp](https://github.com/ggml-org/llama.cpp), the first run downloads about 1.3 GB:
+
+```bash
+llama-server -hf unsloth/Qwen3.5-2B-GGUF:Q4_K_M --no-mmproj -c 8192 --parallel 1 --sleep-idle-seconds 60 --cache-ram 0 --ctx-checkpoints 1 --cors-origins localhost --reasoning off --port 9931
+```
+
+`-c` and `--parallel 1` bound memory use, `--sleep-idle-seconds` unloads the model after a minute of idling, `--cache-ram 0 --ctx-checkpoints 1` keep old prompts from piling up in memory, and `--cors-origins localhost` stops other websites from calling the model server. Then start the app:
+
+```bash
+ASSISTANT_ENABLED=true npm run dev
+```
+
+This 2B model suits a computer with 8 GB of memory. Its suggestions need checking: in the eval it once proposed a change to a sentence that was already correct. With more memory, `unsloth/Qwen3.5-4B-GGUF:Q4_K_M` (2.7 GB) is an alternative.
+
+Ollama and LM Studio also work: set `ASSISTANT_BASE_URL` (for Ollama `http://127.0.0.1:11434/v1`) and `ASSISTANT_MODEL`. Make sure their context size is at least 8192, because a smaller window can silently cut off the document.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ASSISTANT_PROVIDER` | `local` | `local`, or `anthropic` to use Claude |
+| `ASSISTANT_BASE_URL` | `http://127.0.0.1:9931/v1` | Chat completions server for `local` |
+| `ASSISTANT_MODEL` | provider default | Model name |
+| `ASSISTANT_MAX_DOCUMENT_CHARS` | 5000 local, 20000 Claude | Largest document accepted |
+
+One request runs at a time, 20 per hour. With `ASSISTANT_PROVIDER=anthropic`, document text is sent to Anthropic and costs money; set `ANTHROPIC_API_KEY` (or sign in with `ant auth login`). The default Claude model is `claude-opus-5-6`.
+
+`cd server && npm run eval` runs the evaluation against the configured model.
+
+## Configuration
+
+All ports are published on localhost only, and there is no authentication yet. Do not expose the app to a network you do not trust.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Address the server listens on |
+| `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to connect |
+
 ## Features
 
 - ? Real-time collaborative editing with Notion-like rich text
