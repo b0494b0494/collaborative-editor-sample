@@ -2,7 +2,7 @@
 
 - Client: React 18, Vite, Tiptap 2, Yjs, y-websocket
 - Server: Node.js 22+ (ES modules, plain JavaScript), Express, ws, better-sqlite3, ioredis (cache only)
-- AI: a local model over the OpenAI-compatible API by default; Claude optional
+- AI: only a local model over the OpenAI-compatible API, on this computer; no cloud AI service
 - Tests: `node --test` (no extra test framework). `cd server && npm test`
 
 ## Rules

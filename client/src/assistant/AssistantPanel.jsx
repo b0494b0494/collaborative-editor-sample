@@ -13,7 +13,6 @@ const STOPPED_MESSAGES = {
 
 function AssistantPanel({ editor }) {
   const [enabled, setEnabled] = useState(false);
-  const [destination, setDestination] = useState(null);
   const [open, setOpen] = useState(false);
   const [instruction, setInstruction] = useState('');
   const [running, setRunning] = useState(false);
@@ -24,10 +23,7 @@ function AssistantPanel({ editor }) {
   useEffect(() => {
     apiFetch('/api/assistant')
       .then((response) => response.json())
-      .then((data) => {
-        setEnabled(data.enabled === true);
-        setDestination(data.destination);
-      })
+      .then((data) => setEnabled(data.enabled === true))
       .catch(() => setEnabled(false));
     // Leaving the document cancels a running request
     return () => controllerRef.current?.abort();
@@ -91,9 +87,7 @@ function AssistantPanel({ editor }) {
         <button onClick={() => setOpen(false)}>Close</button>
       </div>
       <p className="assistant-note">
-        {destination
-          ? `Asking sends the text of this document to an external AI service (${destination}).`
-          : 'The model runs on the server computer. The document is not sent to an outside service.'}{' '}
+        The model runs on the server computer. The document is not sent to an outside service.{' '}
         Nothing changes until you accept a proposal.
       </p>
       <form onSubmit={submit}>

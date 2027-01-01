@@ -128,7 +128,7 @@ cd client && npm test
 
 ## AI assistant (optional)
 
-Type an instruction, review each proposed edit, and accept the ones you want. It is off by default. By default it uses a model on your own computer, so document text stays there and there is no API cost.
+Type an instruction, review each proposed edit, and accept the ones you want. It is off by default. It uses a model on your own computer, so document text stays there and there is no API cost.
 
 Start a model server. With [llama.cpp](https://github.com/ggml-org/llama.cpp), the first run downloads about 1.3 GB:
 
@@ -148,12 +148,11 @@ Ollama and LM Studio also work: set `ASSISTANT_BASE_URL` (for Ollama `http://127
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ASSISTANT_PROVIDER` | `local` | `local`, or `anthropic` to use Claude |
-| `ASSISTANT_BASE_URL` | `http://127.0.0.1:9931/v1` | Chat completions server for `local` |
+| `ASSISTANT_BASE_URL` | `http://127.0.0.1:9931/v1` | Chat completions server. It must be on this computer |
 | `ASSISTANT_MODEL` | provider default | Model name |
-| `ASSISTANT_MAX_DOCUMENT_CHARS` | 5000 local, 20000 Claude | Largest document accepted |
+| `ASSISTANT_MAX_DOCUMENT_CHARS` | 5000 | Largest document accepted |
 
-One request runs at a time, 20 per hour. With `ASSISTANT_PROVIDER=anthropic`, document text is sent to Anthropic and costs money; set `ANTHROPIC_API_KEY` (or sign in with `ant auth login`). The default Claude model is `claude-opus-5-6`.
+One request runs at a time, 20 per hour. There is no cloud AI option: document text is only sent to a model server on this computer.
 
 `cd server && npm run eval` runs the evaluation against the configured model.
 
