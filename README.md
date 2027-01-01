@@ -67,6 +67,8 @@ A document is visible to its owner and to the users the owner adds with **Share*
 
 ## LAN access over HTTPS
 
+The app is local only by default: other devices cannot reach it. LAN access has to be allowed each time with `ALLOW_LAN=true`.
+
 Other devices on your home or office network can use the editor. [Caddy](https://caddyserver.com) serves it over HTTPS, and the app server itself listens only on this computer. Do not forward ports to it from the internet.
 
 ```bash
@@ -80,7 +82,7 @@ LAN_HOST=my-mac.local npm run lan -- users add alice
 ```
 
 ```bash
-LAN_HOST=my-mac.local npm run lan
+ALLOW_LAN=true LAN_HOST=my-mac.local npm run lan
 ```
 
 `LAN_HOST` is the name or IPv4 address other devices will open. Press Ctrl+C to stop. The AI assistant is off in this mode. If ports 3001 or 1234 are taken, set `LAN_API_PORT` and `LAN_WS_PORT`.
@@ -98,7 +100,7 @@ brew install lima
 ```
 
 ```bash
-LAN_HOST=my-mac.local LAN_VM=true npm run lan
+ALLOW_LAN=true LAN_HOST=my-mac.local LAN_VM=true npm run lan
 ```
 
 The first start downloads a Linux image and Node.js. Only committed files are copied into the VM. Accounts live in the VM's own database:
@@ -162,7 +164,7 @@ All ports are published on localhost only. The app does not provide HTTPS, so pa
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `HOST` | `127.0.0.1` | Address the server listens on |
+| `HOST` | `127.0.0.1` | Address the server listens on. Anything but loopback is refused outside Docker |
 | `COOKIE_SECURE` | `false` | Send the session cookie over HTTPS only |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to connect |
 

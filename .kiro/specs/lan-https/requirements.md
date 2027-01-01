@@ -28,6 +28,7 @@ The app can only be used safely on the computer that runs it, because it has no 
 3. The system shall apply sign-in throttling and request limits to each device's own address
 4. If a client supplies a forwarded address itself, then the system shall ignore it
 5. If any setting that LAN mode depends on is missing or unsafe, then the system shall refuse to start rather than run with weaker protection
+6. While LAN access has not been explicitly allowed, the system shall be reachable only from the computer it runs on
 
 ### Requirement 3: Setup and certificate
 **Objective:** As the operator, I want documented steps, so that I can set up and undo LAN access

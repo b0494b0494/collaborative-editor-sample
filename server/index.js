@@ -2,6 +2,7 @@ import Redis from 'ioredis';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { startServer } from './app.js';
+import { resolveHost } from './host.js';
 import { createAssistantConfig } from './assistant/config.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -49,8 +50,8 @@ const server = await startServer({
   redis,
   port: Number(process.env.PORT || 3001),
   wsPort: Number(process.env.WS_PORT || 1234),
-  // Listen on loopback unless a host is set explicitly (Docker sets 0.0.0.0)
-  host: process.env.HOST || '127.0.0.1',
+  // Loopback only, except in a Docker container
+  host: resolveHost(process.env.HOST),
   allowedOrigins: process.env.ALLOWED_ORIGINS?.split(',').map((origin) => origin.trim()),
 });
 

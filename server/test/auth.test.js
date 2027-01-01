@@ -16,6 +16,7 @@ import { migrate } from '../auth/schema.js';
 import { hashPassword, verifyPassword } from '../auth/passwords.js';
 import { createSessions } from '../auth/sessions.js';
 import { createThrottle, loginCounters, readToken } from '../auth/routes.js';
+import { resolveHost } from '../host.js';
 import { problems, serverSettings, permissionArgs } from '../../deploy/lan.js';
 import { seedUsers, signIn, login, PASSWORD } from './helpers.js';
 
@@ -242,15 +243,26 @@ test('uses a host-only cookie and forwarded addresses only behind a local proxy'
 
 test('refuses to start LAN mode without what it needs', () => {
   const all = () => true;
-  assert.equal(problems({ LAN_HOST: 'my-mac.local' }, all).length, 0);
-  assert.equal(problems({ LAN_HOST: '192.168.1.5' }, all).length, 0);
-  for (const host of [undefined, 'localhost', '127.0.0.1', '0.0.0.0', 'a b', 'x;rm -rf /', 'https://x']) {
-    assert.equal(problems({ LAN_HOST: host }, all).length, 1, String(host));
+  // Off unless allowed, even when everything else is set
+  for (const value of [undefined, 'false', '1']) {
+    assert.match(problems({ ALLOW_LAN: value, LAN_HOST: 'my-mac.local' }, all)[0], /LAN access is off/);
   }
-  assert.equal(problems({ LAN_HOST: 'my-mac.local' }, () => false).length, 1);
-  assert.equal(problems({ LAN_HOST: 'my-mac.local', LAN_VM: 'true' }, () => false).length, 2);
+  assert.equal(problems({ ALLOW_LAN: 'true', LAN_HOST: 'my-mac.local' }, all).length, 0);
+  assert.equal(problems({ ALLOW_LAN: 'true', LAN_HOST: '192.168.1.5' }, all).length, 0);
+  for (const host of [undefined, 'localhost', '127.0.0.1', '0.0.0.0', 'a b', 'x;rm -rf /', 'https://x']) {
+    assert.equal(problems({ ALLOW_LAN: 'true', LAN_HOST: host }, all).length, 1, String(host));
+  }
+  assert.equal(problems({ ALLOW_LAN: 'true', LAN_HOST: 'my-mac.local' }, () => false).length, 1);
+  assert.equal(problems({ ALLOW_LAN: 'true', LAN_HOST: 'my-mac.local', LAN_VM: 'true' }, () => false).length, 2);
   assert.equal(serverSettings('my-mac.local').HOST, '127.0.0.1');
   assert.equal(serverSettings('my-mac.local').COOKIE_SECURE, 'true');
+});
+
+test('listens beyond this computer only inside a container', () => {
+  assert.equal(resolveHost(undefined, false), '127.0.0.1');
+  assert.equal(resolveHost('localhost', false), 'localhost');
+  for (const host of ['0.0.0.0', '::', '192.168.1.5']) assert.throws(() => resolveHost(host, false), /without HTTPS/, host);
+  assert.equal(resolveHost('0.0.0.0', true), '0.0.0.0');
 });
 
 test('limits the LAN server to its code and data', () => {

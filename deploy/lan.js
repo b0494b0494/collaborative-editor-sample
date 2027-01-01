@@ -20,6 +20,7 @@ const HOST_NAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-
 // Returns the reasons not to start. IPv6 addresses are not supported.
 export function problems(env, hasCommand) {
   const found = [];
+  if (env.ALLOW_LAN !== 'true') found.push('LAN access is off. Set ALLOW_LAN=true to let other devices connect');
   const host = env.LAN_HOST;
   if (!host) found.push('Set LAN_HOST to the name or address devices will open, for example my-mac.local');
   else if (isIP(host) !== 4 && !HOST_NAME.test(host)) found.push('LAN_HOST must be a plain host name or IPv4 address');
