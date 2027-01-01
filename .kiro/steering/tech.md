@@ -9,4 +9,4 @@
 - Code comments and documentation are written in English (see `.cursorrules`)
 - MIT-compatible dependencies only
 - Secrets come from environment variables and are never committed or logged
-- Validate all client input; restrict browser origins; publish ports on localhost only
+- Validate all client input; restrict browser origins; publish ports on localhost only; other devices connect only through LAN mode, which is off until allowed
