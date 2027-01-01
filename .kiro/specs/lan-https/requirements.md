@@ -44,7 +44,8 @@ The app can only be used safely on the computer that runs it, because it has no 
 #### Acceptance Criteria
 1. LAN mode shall not require Docker or the AI assistant
 2. While LAN mode is running, the system shall not run a file watcher or development server
-3. The application server and its database shall run in a virtual machine with a fixed memory limit, without access to the operator's home folder
+3. By default the application server shall be limited to reading its own code and using its data folder, and shall not be able to start programs
+4. Where the operator chooses a virtual machine, the application server and its database shall run in it with a fixed memory limit and without access to the operator's home folder
 
 ### Requirement 5: Authentication suited to a shared network
 **Objective:** As a user on a shared network, I want sign-in to hold up against other devices on it, so that only I use my account

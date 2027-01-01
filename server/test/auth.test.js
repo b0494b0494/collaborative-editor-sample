@@ -16,7 +16,7 @@ import { migrate } from '../auth/schema.js';
 import { hashPassword, verifyPassword } from '../auth/passwords.js';
 import { createSessions } from '../auth/sessions.js';
 import { createThrottle, loginCounters, readToken } from '../auth/routes.js';
-import { problems, serverSettings } from '../../deploy/lan.js';
+import { problems, serverSettings, permissionArgs } from '../../deploy/lan.js';
 import { seedUsers, signIn, login, PASSWORD } from './helpers.js';
 
 const redis = { publish: async () => {} };
@@ -247,9 +247,25 @@ test('refuses to start LAN mode without what it needs', () => {
   for (const host of [undefined, 'localhost', '127.0.0.1', '0.0.0.0', 'a b', 'x;rm -rf /', 'https://x']) {
     assert.equal(problems({ LAN_HOST: host }, all).length, 1, String(host));
   }
-  assert.equal(problems({ LAN_HOST: 'my-mac.local' }, () => false).length, 2);
-  assert.ok(serverSettings('my-mac.local').includes('HOST=127.0.0.1'));
-  assert.ok(serverSettings('my-mac.local').includes('COOKIE_SECURE=true'));
+  assert.equal(problems({ LAN_HOST: 'my-mac.local' }, () => false).length, 1);
+  assert.equal(problems({ LAN_HOST: 'my-mac.local', LAN_VM: 'true' }, () => false).length, 2);
+  assert.equal(serverSettings('my-mac.local').HOST, '127.0.0.1');
+  assert.equal(serverSettings('my-mac.local').COOKIE_SECURE, 'true');
+});
+
+test('limits the LAN server to its code and data', () => {
+  const serverDir = fileURLToPath(new URL('..', import.meta.url));
+  const script = `
+    const { readFileSync, writeFileSync } = require('fs');
+    const denied = (fn) => { try { fn(); return false; } catch (err) { return err.code === 'ERR_ACCESS_DENIED'; } };
+    console.log(JSON.stringify([
+      denied(() => readFileSync(${JSON.stringify(join(serverDir, '..', 'README.md'))})),
+      denied(() => writeFileSync(${JSON.stringify(join(serverDir, 'app.js.new'))}, '')),
+      denied(() => require('child_process').spawnSync('true')),
+      denied(() => writeFileSync(${JSON.stringify(join(dir, 'ok'))}, '')),
+    ]));`;
+  const result = spawnSync(process.execPath, [...permissionArgs(serverDir, dir), '-e', script], { encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(result.stdout), [true, true, true, false], result.stderr);
 });
 
 test('drops cursor names that are not the account name', async () => {

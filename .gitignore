@@ -12,3 +12,4 @@ build/
 # LAN mode
 deploy/dist/
 database-backup-*.db
+data/

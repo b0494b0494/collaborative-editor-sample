@@ -26,16 +26,19 @@
   - The Caddyfile has not been run: Caddy is not installed
   - Done when each refusal is tested and the safe settings override the shell
   - _Requirements: 1.2, 1.3, 2.2, 2.5, 3.1, 3.2, 4.1, 4.2_
-- [ ] 2.4 Add the virtual machine (needs Lima installed)
+- [x] 2.5 Run the server under the Node permission model by default, with movable ports
+  - Done when reading outside, writing code and starting programs are denied, and sign-in works
+  - _Requirements: 4.3_
+- [ ] 2.4 Check the optional virtual machine (needs Lima installed)
   - No host mounts, 2 GiB limit, ports forwarded to loopback only, backup command
   - Done when the app runs in the VM, its memory use is recorded, and the ports are closed on the LAN address
-  - _Requirements: 1.2, 4.3_
+  - _Requirements: 1.2, 4.4_
 
 - [ ] 3. Documentation and validation
 - [x] 3.1 Document setup, certificate trust and removal
   - Done when the README covers install, start, trust, removal and the risk of trusting the authority
   - _Requirements: 3.3, 3.4_
-- [ ] 3.2 Check HTTPS on this computer (needs Caddy and Lima installed)
+- [ ] 3.2 Check HTTPS on this computer (needs Caddy installed)
   - Redirect, sign-in, live editing, and that ports 3001 and 1234 are closed on the LAN address
   - _Requirements: 1.1, 1.2, 1.3, 2.1_
 - [ ] 3.3 Check from a second device (operator)

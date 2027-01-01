@@ -67,25 +67,45 @@ A document is visible to its owner and to the users the owner adds with **Share*
 
 ## LAN access over HTTPS
 
-Other devices on your home or office network can use the editor. The app runs in a small Linux VM ([Lima](https://lima-vm.io), 2 GiB, no access to your files), and [Caddy](https://caddyserver.com) on this computer serves it over HTTPS. Do not forward ports to it from the internet.
+Other devices on your home or office network can use the editor. [Caddy](https://caddyserver.com) serves it over HTTPS, and the app server itself listens only on this computer. Do not forward ports to it from the internet.
 
 ```bash
-brew install caddy lima
+brew install caddy
+```
+
+```bash
+LAN_HOST=my-mac.local npm run lan -- users add alice
 ```
 
 ```bash
 LAN_HOST=my-mac.local npm run lan
 ```
 
-`LAN_HOST` is the name or IPv4 address other devices will open. The first start downloads a Linux image and Node.js. Only committed files are copied into the VM. Press Ctrl+C to stop both. The AI assistant is off in this mode.
+`LAN_HOST` is the name or IPv4 address other devices will open. Press Ctrl+C to stop. The AI assistant is off in this mode. If ports 3001 or 1234 are taken, set `LAN_API_PORT` and `LAN_WS_PORT`.
 
-Accounts live in the VM's own database:
+The database is in `data/`. To keep documents from `npm run dev`, stop both and copy `server/database.db` there first.
+
+The server runs under Node's permission model: it can read its own code, use `data/`, and cannot start programs. This limits what a bug can reach. It is not a strong barrier against hostile code, because the database driver needs native addons.
+
+### Running the server in a virtual machine
+
+For a stronger barrier, for example on a network with people you do not know, run the server and database in a small Linux VM ([Lima](https://lima-vm.io), 2 GiB, no access to your files):
+
+```bash
+brew install lima
+```
+
+```bash
+LAN_HOST=my-mac.local LAN_VM=true npm run lan
+```
+
+The first start downloads a Linux image and Node.js. Only committed files are copied into the VM. Accounts live in the VM's own database:
 
 ```bash
 limactl shell --workdir=/ collab-editor sh -c 'cd "$HOME/app/server" && DB_DIR="$HOME/data" node users.js add alice'
 ```
 
-Back up the database to this folder with `npm run lan -- backup`. Deleting the VM deletes the database.
+Back up that database to this folder with `npm run lan -- backup`. Deleting the VM deletes it.
 
 ### Trusting the certificate
 
@@ -93,7 +113,7 @@ Caddy creates its own certificate authority on this computer. Copy only the **ro
 
 A device that trusts this authority accepts any certificate it signs, **for any website**. Anyone who controls this computer could then impersonate websites to that device. Trust it only on devices you manage.
 
-To undo: remove the certificate from each device, stop LAN mode, delete the `Caddy/pki/authorities/local` folder, and run `limactl delete collab-editor` after backing up.
+To undo: remove the certificate from each device, stop LAN mode, and delete the `Caddy/pki/authorities/local` folder. If you used the VM, back up and then run `limactl delete collab-editor`.
 
 ## Tests
 

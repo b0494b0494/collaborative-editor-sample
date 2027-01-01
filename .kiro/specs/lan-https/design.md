@@ -9,12 +9,14 @@ device ──HTTPS :443──▶ Caddy ──▶ client/dist          (static fi
                                    └─▶ 127.0.0.1:1234  /ws/*
 ```
 
-## Virtual machine
-The app server and database run in a small Linux VM made with Lima. Caddy stays on the Mac.
+## Isolating the app server
+**Default, no VM:** the server runs on the Mac under Node's permission model (read its code, read and write `data/`, native addons and network allowed, no child processes). It costs no extra memory. It is not a barrier against hostile code.
+
+**Optional, `LAN_VM=true`:** the server and database run in a small Lima VM. Caddy stays on the Mac.
 
 | Layout | Device addresses seen | Isolation of the app | Memory |
 |---|---|---|---|
-| **Caddy on the Mac, app in a Lima VM** (chosen) | yes | yes | one VM, limited to 2 GiB |
+| **Caddy on the Mac, app in a Lima VM** (for the VM option) | yes | yes | one VM, limited to 2 GiB |
 | Caddy and app both in Docker Desktop | usually not, because its port forwarding replaces the source address | yes | the Docker Desktop VM took the most memory on this computer |
 | Caddy and app both in a VM with its own LAN address | yes | yes | needs an extra privileged network helper |
 

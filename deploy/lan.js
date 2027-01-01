@@ -1,9 +1,11 @@
-// `npm run lan`: the app runs in a Lima VM, and Caddy on this computer serves it over HTTPS.
-// `npm run lan -- backup` copies the database to this computer.
+// `npm run lan`: Caddy on this computer serves the app over HTTPS. The app server runs with
+// Node's permission model, or inside a Lima VM when LAN_VM=true.
+// `npm run lan -- users add NAME` manages accounts. With a VM, `-- backup` copies the database out.
 import { spawn, spawnSync } from 'child_process';
+import { mkdirSync, realpathSync } from 'fs';
 import { isIP } from 'net';
 import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { dirname, join, resolve } from 'path';
 
 const deploy = dirname(fileURLToPath(import.meta.url));
 const root = join(deploy, '..');
@@ -21,20 +23,42 @@ export function problems(env, hasCommand) {
     found.push('LAN_HOST must be an address that other devices can reach');
   }
   if (!hasCommand('caddy')) found.push('Caddy is not installed: brew install caddy');
-  if (!hasCommand('limactl')) found.push('Lima is not installed: brew install lima');
+  if (env.LAN_VM === 'true' && !hasCommand('limactl')) found.push('Lima is not installed: brew install lima');
   return found;
 }
 
+// The ports can be moved when another program uses them. The VM always uses the defaults.
+export const ports = (env) => {
+  const pick = (value, fallback) => (env.LAN_VM !== 'true' && /^[0-9]{2,5}$/.test(value ?? '') ? value : fallback);
+  return { PORT: pick(env.LAN_API_PORT, '3001'), WS_PORT: pick(env.LAN_WS_PORT, '1234') };
+};
+
 // Set here, not taken from the shell, so that LAN mode cannot run with weaker protection
-export const serverSettings = (host) => [
-  'HOST=127.0.0.1',
-  'COOKIE_SECURE=true',
-  'TRUST_PROXY=loopback',
-  `ALLOWED_ORIGINS=https://${host}`,
-  'ASSISTANT_ENABLED=false',
-  'REDIS_ENABLED=false',
-  'DB_DIR="$HOME/data"',
-];
+export const serverSettings = (host) => ({
+  HOST: '127.0.0.1',
+  COOKIE_SECURE: 'true',
+  TRUST_PROXY: 'loopback',
+  ALLOWED_ORIGINS: `https://${host}`,
+  ASSISTANT_ENABLED: 'false',
+  REDIS_ENABLED: 'false',
+});
+
+export const dataDir = (env) => resolve(env.DB_DIR || join(root, 'data'));
+
+// The server may read its own code and use its data folder, and nothing else. It cannot start
+// programs. This limits what a bug can reach; it is not a barrier against hostile code,
+// because the database driver needs native addons.
+export function permissionArgs(serverDir, data) {
+  return [
+    '--permission',
+    `--allow-fs-read=${serverDir}`,
+    `--allow-fs-read=${data}`,
+    `--allow-fs-write=${data}`,
+    '--allow-addons',
+    // Newer Node versions restrict the network too
+    ...(process.allowedNodeEnvironmentFlags.has('--allow-net') ? ['--allow-net'] : []),
+  ];
+}
 
 const hasCommand = (name) => spawnSync('sh', ['-c', 'command -v "$1"', 'sh', name]).status === 0;
 
@@ -72,18 +96,46 @@ function copyClient() {
   run('tar', ['-x', '-C', 'deploy/dist'], { input: packed.stdout, stdio: ['pipe', 'inherit', 'inherit'] });
 }
 
-function start(host) {
-  prepareVm();
-  copyClient();
+function startServer(host) {
+  const settings = serverSettings(host);
+  if (process.env.LAN_VM === 'true') {
+    prepareVm();
+    copyClient();
+    const assignments = Object.entries(settings).map(([key, value]) => `${key}=${value}`);
+    return spawn(
+      'limactl',
+      ['shell', '--workdir=/', VM, 'sh', '-c', `cd "$HOME/app/server" && exec env ${assignments.join(' ')} DB_DIR="$HOME/data" node index.js`],
+      { stdio: 'inherit' },
+    );
+  }
 
-  const server = spawn(
-    'limactl',
-    ['shell', '--workdir=/', VM, 'sh', '-c', `cd "$HOME/app/server" && exec env ${serverSettings(host).join(' ')} node index.js`],
-    { stdio: 'inherit' },
-  );
+  run('npm', ['run', 'build', '--', '--outDir', join(deploy, 'dist'), '--emptyOutDir'], {
+    cwd: join(root, 'client'),
+    env: { ...process.env, VITE_SAME_ORIGIN: 'true' },
+  });
+  const serverDir = realpathSync(join(root, 'server'));
+  mkdirSync(dataDir(process.env), { recursive: true, mode: 0o700 });
+  const data = realpathSync(dataDir(process.env));
+  // Only what the server needs is passed on, so keys in the shell stay out of it
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, ...settings, ...ports(process.env), DB_DIR: data };
+  return spawn(process.execPath, [...permissionArgs(serverDir, data), join(serverDir, 'index.js')], {
+    cwd: serverDir,
+    stdio: 'inherit',
+    env,
+  });
+}
+
+function start(host) {
+  const server = startServer(host);
   const caddy = spawn('caddy', ['run', '--config', join(deploy, 'Caddyfile'), '--adapter', 'caddyfile'], {
     stdio: 'inherit',
-    env: { ...process.env, LAN_HOST: host, CLIENT_DIST: join(deploy, 'dist') },
+    env: {
+      ...process.env,
+      LAN_HOST: host,
+      CLIENT_DIST: join(deploy, 'dist'),
+      API_PORT: ports(process.env).PORT,
+      WS_PORT: ports(process.env).WS_PORT,
+    },
   });
 
   let stopping = false;
@@ -92,7 +144,7 @@ function start(host) {
     stopping = true;
     caddy.kill();
     server.kill();
-    spawnSync('limactl', ['stop', VM], { stdio: 'inherit' });
+    if (process.env.LAN_VM === 'true') spawnSync('limactl', ['stop', VM], { stdio: 'inherit' });
     process.exit(code);
   };
   for (const child of [server, caddy]) child.on('exit', () => stop(1));
@@ -115,7 +167,12 @@ function backup() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     if (process.argv[2] === 'backup') backup();
-    else {
+    else if (process.argv[2] === 'users') {
+      mkdirSync(dataDir(process.env), { recursive: true, mode: 0o700 });
+      run(process.execPath, [join(root, 'server', 'users.js'), ...process.argv.slice(3)], {
+        env: { ...process.env, DB_DIR: dataDir(process.env) },
+      });
+    } else {
       const found = problems(process.env, hasCommand);
       if (found.length > 0) throw new Error(found.join('\n'));
       start(process.env.LAN_HOST);

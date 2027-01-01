@@ -47,6 +47,8 @@ const server = await startServer({
   // Set only behind a proxy on the same machine or VM, see deploy/
   trustProxy: process.env.TRUST_PROXY === 'loopback',
   redis,
+  port: Number(process.env.PORT || 3001),
+  wsPort: Number(process.env.WS_PORT || 1234),
   // Listen on loopback unless a host is set explicitly (Docker sets 0.0.0.0)
   host: process.env.HOST || '127.0.0.1',
   allowedOrigins: process.env.ALLOWED_ORIGINS?.split(',').map((origin) => origin.trim()),
