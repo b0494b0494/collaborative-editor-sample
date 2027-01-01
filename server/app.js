@@ -10,6 +10,10 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import { randomUUID } from 'crypto';
 import { once } from 'events';
 import { createAssistantRouter } from './assistant/route.js';
+import { migrate } from './auth/schema.js';
+import { createSessions } from './auth/sessions.js';
+import { createAccess } from './auth/access.js';
+import { createAuthRouter, requireSession, readToken } from './auth/routes.js';
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -20,6 +24,7 @@ const CLOSE_POLICY_VIOLATION = 1008;
 const CLOSE_INTERNAL_ERROR = 1011;
 const CLOSE_TRY_AGAIN_LATER = 1013;
 const CLOSE_NOT_FOUND = 4404;
+const CLOSE_SIGNED_OUT = 4401;
 
 const DOC_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_TITLE_LENGTH = 200;
@@ -28,10 +33,6 @@ const MAX_CONNECTIONS = 200;
 const WS_BURST = 500;
 const WS_MESSAGES_PER_SECOND = 100;
 const API_REQUESTS_PER_MINUTE = 300;
-
-const CACHE_KEY_DOCUMENTS_LIST = 'documents:list';
-const CACHE_KEY_DOCUMENT_META = (docId) => `document:meta:${docId}`;
-const CACHE_TTL = 300; // 5 minutes
 
 export async function startServer({
   dbPath,
@@ -42,55 +43,36 @@ export async function startServer({
   allowedOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'],
   saveDelayMs = 500,
   assistant = {},
+  recheckMs = 5000,
+  cookieSecure = false,
 }) {
   const db = new Database(dbPath);
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS documents (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      content BLOB,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
+  migrate(db);
+  const sessions = createSessions(db);
+  const roleFor = createAccess(db);
 
   const selectMeta = db.prepare('SELECT id, title, created_at, updated_at FROM documents WHERE id = ?');
-  const selectList = db.prepare('SELECT id, title, created_at, updated_at FROM documents ORDER BY updated_at DESC');
+  const selectList = db.prepare(`
+    SELECT id, title, created_at, updated_at,
+      CASE WHEN owner_id = @userId THEN 'owner' ELSE 'collaborator' END AS role
+    FROM documents
+    WHERE owner_id = @userId OR id IN (SELECT document_id FROM shares WHERE user_id = @userId)
+    ORDER BY updated_at DESC
+  `);
   const selectContent = db.prepare('SELECT content FROM documents WHERE id = ?');
-  const insertDocument = db.prepare('INSERT OR IGNORE INTO documents (id, title) VALUES (?, ?)');
+  const insertDocument = db.prepare('INSERT INTO documents (id, title, owner_id) VALUES (?, ?, ?)');
   const updateContent = db.prepare('UPDATE documents SET content = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
   const deleteDocument = db.prepare('DELETE FROM documents WHERE id = ?');
+  const deleteShares = db.prepare('DELETE FROM shares WHERE document_id = ?');
+  const selectUserByName = db.prepare('SELECT id, name FROM users WHERE name = ?');
+  const selectShares = db.prepare(
+    'SELECT users.name FROM shares JOIN users ON users.id = shares.user_id WHERE document_id = ? ORDER BY users.name',
+  );
+  const insertShare = db.prepare('INSERT OR IGNORE INTO shares (document_id, user_id) VALUES (?, ?)');
+  const deleteShare = db.prepare('DELETE FROM shares WHERE document_id = ? AND user_id = ?');
 
   // Documents that currently have at least one connected client
   const rooms = new Map();
-
-  // Redis is only a cache, so failures must never break a request
-  async function fromCache(key) {
-    try {
-      const cached = await redis.get(key);
-      return cached ? JSON.parse(cached) : null;
-    } catch (err) {
-      console.error('Error reading cache:', err.message);
-      return null;
-    }
-  }
-
-  async function toCache(key, value) {
-    try {
-      await redis.setex(key, CACHE_TTL, JSON.stringify(value));
-    } catch (err) {
-      console.error('Error writing cache:', err.message);
-    }
-  }
-
-  async function invalidateDocumentCache(docId) {
-    try {
-      await redis.del(CACHE_KEY_DOCUMENTS_LIST);
-      await redis.del(CACHE_KEY_DOCUMENT_META(docId));
-    } catch (err) {
-      console.error('Error invalidating cache:', err.message);
-    }
-  }
 
   // Persist the whole document state, not only the latest incremental update
   function save(docId, room) {
@@ -104,8 +86,7 @@ export async function startServer({
       console.error('Error saving document:', err);
       return;
     }
-    invalidateDocumentCache(docId)
-      .then(() => redis.publish('document:updates', JSON.stringify({ docId, timestamp: Date.now() })))
+    Promise.resolve(redis.publish('document:updates', JSON.stringify({ docId, timestamp: Date.now() })))
       .catch((err) => console.error('Error publishing update:', err.message));
   }
 
@@ -161,6 +142,14 @@ export async function startServer({
     room.doc.destroy();
   }
 
+  // Filled in once the WebSocket server exists
+  let wss;
+  function disconnect(matches, code, reason) {
+    for (const ws of wss.clients) {
+      if (matches(ws)) ws.close(code, reason);
+    }
+  }
+
   const app = express();
   app.disable('x-powered-by');
 
@@ -172,7 +161,7 @@ export async function startServer({
     }
     next();
   });
-  app.use(cors({ origin: allowedOrigins }));
+  app.use(cors({ origin: allowedOrigins, credentials: true }));
 
   const hits = new Map();
   const hitsTimer = setInterval(() => hits.clear(), 60_000);
@@ -184,69 +173,75 @@ export async function startServer({
     }
     next();
   });
+  const signedIn = requireSession(sessions);
+  const onSignOut = (tokenHash) =>
+    disconnect((ws) => ws.session?.tokenHash === tokenHash, CLOSE_SIGNED_OUT, 'Signed out');
+  app.use('/api/auth', createAuthRouter({ db, sessions, onSignOut, cookieSecure }));
   // Mounted before the small global body limit because it accepts whole documents
-  app.use('/api/assistant', createAssistantRouter(assistant));
+  app.use('/api/assistant', signedIn, createAssistantRouter(assistant));
+  app.use('/api/documents', signedIn);
   app.use(express.json({ limit: '16kb' }));
 
-  app.get('/api/documents', async (req, res, next) => {
-    try {
-      const cached = await fromCache(CACHE_KEY_DOCUMENTS_LIST);
-      if (cached) return res.json(cached);
-      const documents = selectList.all();
-      await toCache(CACHE_KEY_DOCUMENTS_LIST, documents);
-      res.json(documents);
-    } catch (err) {
-      next(err);
+  // A document the user cannot access is reported exactly like a missing one
+  function withRole(...allowed) {
+    return (req, res, next) => {
+      const role = roleFor(req.session.userId, req.params.id);
+      if (!role) return res.status(404).json({ error: 'Document not found' });
+      if (!allowed.includes(role)) return res.status(403).json({ error: 'Only the owner can do this' });
+      req.role = role;
+      next();
+    };
+  }
+  const anyone = withRole('owner', 'collaborator');
+  const ownerOnly = withRole('owner');
+
+  app.get('/api/documents', (req, res) => res.json(selectList.all({ userId: req.session.userId })));
+
+  app.get('/api/documents/:id', anyone, (req, res) => res.json({ ...selectMeta.get(req.params.id), role: req.role }));
+
+  app.post('/api/documents', (req, res) => {
+    const { title = 'New Document' } = req.body ?? {};
+    if (typeof title !== 'string' || title.length > MAX_TITLE_LENGTH) {
+      return res.status(400).json({ error: 'Invalid title' });
     }
+    const id = `doc-${randomUUID()}`;
+    insertDocument.run(id, title || 'New Document', req.session.userId);
+    res.json({ ...selectMeta.get(id), role: 'owner' });
   });
 
-  app.get('/api/documents/:id', async (req, res, next) => {
-    try {
-      const { id } = req.params;
-      const cached = await fromCache(CACHE_KEY_DOCUMENT_META(id));
-      if (cached) return res.json(cached);
-      const row = selectMeta.get(id);
-      if (!row) return res.status(404).json({ error: 'Document not found' });
-      await toCache(CACHE_KEY_DOCUMENT_META(id), row);
-      res.json(row);
-    } catch (err) {
-      next(err);
+  app.delete('/api/documents/:id', ownerOnly, (req, res) => {
+    const { id } = req.params;
+    deleteDocument.run(id);
+    deleteShares.run(id);
+    const room = rooms.get(id);
+    if (room) {
+      for (const ws of room.conns.keys()) ws.close(CLOSE_NOT_FOUND, 'Document deleted');
+      closeRoom(id, room);
     }
+    res.json({ success: true });
   });
 
-  app.post('/api/documents', async (req, res, next) => {
-    try {
-      const { id = `doc-${randomUUID()}`, title = 'New Document' } = req.body ?? {};
-      if (typeof id !== 'string' || !DOC_ID_PATTERN.test(id)) {
-        return res.status(400).json({ error: 'Invalid document id' });
-      }
-      if (typeof title !== 'string' || title.length > MAX_TITLE_LENGTH) {
-        return res.status(400).json({ error: 'Invalid title' });
-      }
-      if (insertDocument.run(id, title || 'New Document').changes === 0) {
-        return res.status(409).json({ error: 'Document already exists' });
-      }
-      await invalidateDocumentCache(id);
-      res.json(selectMeta.get(id));
-    } catch (err) {
-      next(err);
-    }
+  const shareNames = (docId) => selectShares.all(docId).map((row) => row.name);
+
+  app.get('/api/documents/:id/shares', ownerOnly, (req, res) => res.json(shareNames(req.params.id)));
+
+  app.post('/api/documents/:id/shares', ownerOnly, (req, res) => {
+    const { name } = req.body ?? {};
+    const user = typeof name === 'string' ? selectUserByName.get(name) : undefined;
+    if (!user) return res.status(404).json({ error: 'No such user' });
+    if (user.id === req.session.userId) return res.status(400).json({ error: 'You already own this document' });
+    insertShare.run(req.params.id, user.id);
+    res.json(shareNames(req.params.id));
   });
 
-  app.delete('/api/documents/:id', async (req, res, next) => {
-    try {
-      const { id } = req.params;
-      deleteDocument.run(id);
-      const room = rooms.get(id);
-      if (room) {
-        for (const ws of room.conns.keys()) ws.close(CLOSE_NOT_FOUND, 'Document deleted');
-        closeRoom(id, room);
-      }
-      await invalidateDocumentCache(id);
-      res.json({ success: true });
-    } catch (err) {
-      next(err);
+  app.delete('/api/documents/:id/shares/:name', ownerOnly, (req, res) => {
+    const { id, name } = req.params;
+    const user = selectUserByName.get(name);
+    if (user) {
+      deleteShare.run(id, user.id);
+      disconnect((ws) => ws.docId === id && ws.session.userId === user.id, CLOSE_NOT_FOUND, 'Access removed');
     }
+    res.json(shareNames(id));
   });
 
   // Never send stack traces or internal messages to clients
@@ -256,13 +251,39 @@ export async function startServer({
     res.status(status).json({ error: status < 500 ? 'Bad request' : 'Internal server error' });
   });
 
-  const wss = new WebSocketServer({
+  wss = new WebSocketServer({
     port: wsPort,
     host,
     maxPayload: MAX_WS_PAYLOAD,
     // Browsers always send Origin, which blocks cross-site WebSocket hijacking
-    verifyClient: ({ origin }) => !origin || allowedOrigins.includes(origin),
+    verifyClient: ({ origin, req }) =>
+      (!origin || allowedOrigins.includes(origin)) && Boolean(sessions.lookup(readToken(req.headers.cookie))),
   });
+
+  // Drops awareness entries that claim another account's name or another connection's client
+  function ownAwareness(ws, room, update) {
+    const decoder = decoding.createDecoder(update);
+    const count = decoding.readVarUint(decoder);
+    const entries = [];
+    for (let i = 0; i < count; i++) {
+      const clientId = decoding.readVarUint(decoder);
+      const clock = decoding.readVarUint(decoder);
+      const json = decoding.readVarString(decoder);
+      const user = JSON.parse(json)?.user;
+      if (user !== undefined && user?.name !== ws.session.name) continue;
+      if ([...room.conns].some(([other, ids]) => other !== ws && ids.has(clientId))) continue;
+      entries.push([clientId, clock, json]);
+    }
+    if (entries.length === 0) return null;
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, entries.length);
+    for (const [clientId, clock, json] of entries) {
+      encoding.writeVarUint(encoder, clientId);
+      encoding.writeVarUint(encoder, clock);
+      encoding.writeVarString(encoder, json);
+    }
+    return encoding.toUint8Array(encoder);
+  }
 
   function handleMessage(ws, room, data) {
     const decoder = decoding.createDecoder(new Uint8Array(data));
@@ -274,7 +295,8 @@ export async function startServer({
       syncProtocol.readSyncMessage(decoder, encoder, room.doc, ws);
       if (encoding.length(encoder) > 1) send(ws, encoder);
     } else if (messageType === MESSAGE_AWARENESS) {
-      awarenessProtocol.applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(decoder), ws);
+      const update = ownAwareness(ws, room, decoding.readVarUint8Array(decoder));
+      if (update) awarenessProtocol.applyAwarenessUpdate(room.awareness, update, ws);
     } else if (messageType === MESSAGE_QUERY_AWARENESS) {
       send(ws, awarenessMessage(room.awareness, [...room.awareness.getStates().keys()]));
     }
@@ -293,12 +315,11 @@ export async function startServer({
     try {
       // The Host header is client-controlled, so it is not used to parse the URL
       docId = new URL(req.url, 'http://localhost').searchParams.get('doc');
-      room = rooms.get(docId);
-      if (!room) {
-        const row = docId && selectContent.get(docId);
-        if (!row) return ws.close(CLOSE_NOT_FOUND, 'Document not found');
-        room = createRoom(docId, row.content);
-      }
+      ws.session = sessions.lookup(readToken(req.headers.cookie));
+      if (!ws.session) return ws.close(CLOSE_SIGNED_OUT, 'Signed out');
+      if (!docId || !roleFor(ws.session.userId, docId)) return ws.close(CLOSE_NOT_FOUND, 'Document not found');
+      ws.docId = docId;
+      room = rooms.get(docId) ?? createRoom(docId, selectContent.get(docId).content);
     } catch (err) {
       console.error('Failed to open document:', err.message);
       return ws.close(CLOSE_INTERNAL_ERROR, 'Failed to open document');
@@ -314,7 +335,8 @@ export async function startServer({
       tokens = Math.min(WS_BURST, tokens + ((now - last) / 1000) * WS_MESSAGES_PER_SECOND) - 1;
       last = now;
       if (tokens < 0) return ws.close(CLOSE_POLICY_VIOLATION, 'Rate limit exceeded');
-      if (rooms.get(docId) !== room) return;
+      // A connection being closed may still deliver frames, which must not be applied
+      if (ws.readyState !== ws.OPEN || rooms.get(docId) !== room) return;
 
       try {
         handleMessage(ws, room, data);
@@ -345,11 +367,18 @@ export async function startServer({
     if (clients.length > 0) send(ws, awarenessMessage(room.awareness, clients));
   });
 
+  // The operator command runs in another process, and sessions expire, so check again regularly
+  const recheckTimer = setInterval(() => {
+    disconnect((ws) => ws.session && !sessions.isValid(ws.session.tokenHash), CLOSE_SIGNED_OUT, 'Signed out');
+    disconnect((ws) => ws.docId && !roleFor(ws.session.userId, ws.docId), CLOSE_NOT_FOUND, 'Access removed');
+  }, recheckMs);
+
   const httpServer = app.listen(port, host);
   await Promise.all([once(httpServer, 'listening'), once(wss, 'listening')]);
 
   async function close() {
     clearInterval(hitsTimer);
+    clearInterval(recheckTimer);
     for (const [docId, room] of rooms) {
       save(docId, room);
       closeRoom(docId, room);

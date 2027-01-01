@@ -2,9 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { yUndoPluginKey } from 'y-prosemirror';
 import { toRequestBlocks } from './blocks.js';
 import { applyProposal, rebaseProposals } from './applyProposal.js';
+import { apiFetch } from '../auth/api.js';
 import './AssistantPanel.css';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
 const STOPPED_MESSAGES = {
   limit: 'The assistant reached a limit. The proposals below may be incomplete.',
@@ -23,7 +22,7 @@ function AssistantPanel({ editor }) {
   const controllerRef = useRef(null);
 
   useEffect(() => {
-    fetch(`${API_URL}/api/assistant`)
+    apiFetch('/api/assistant')
       .then((response) => response.json())
       .then((data) => {
         setEnabled(data.enabled === true);
@@ -44,10 +43,9 @@ function AssistantPanel({ editor }) {
     setMessage('');
     setProposals([]);
     try {
-      const response = await fetch(`${API_URL}/api/assistant/proposals`, {
+      const response = await apiFetch('/api/assistant/proposals', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ instruction, blocks: toRequestBlocks(editor.state.doc) }),
+        body: { instruction, blocks: toRequestBlocks(editor.state.doc) },
         signal: controller.signal,
       });
       const data = await response.json();

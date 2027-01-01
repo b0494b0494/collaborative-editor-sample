@@ -1,41 +1,63 @@
 import React, { useState, useEffect } from 'react';
 import Editor from './components/Editor';
 import DocumentList from './components/DocumentList';
+import SignIn from './auth/SignIn.jsx';
+import ShareDialog from './auth/ShareDialog.jsx';
+import { apiFetch, apiJson, SIGNED_OUT_EVENT } from './auth/api.js';
 import './App.css';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-
 function App() {
-  const [currentDocId, setCurrentDocId] = useState(null);
-  const [documents, setDocuments] = useState([]);
+  // undefined while checking, null when signed out
+  const [user, setUser] = useState(undefined);
 
   useEffect(() => {
-    fetchDocuments();
+    const signedOut = () => setUser(null);
+    window.addEventListener(SIGNED_OUT_EVENT, signedOut);
+    apiJson('/api/auth/me').then(setUser).catch(signedOut);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, signedOut);
   }, []);
+
+  const signOut = async () => {
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+    setUser(null);
+  };
+
+  if (user === undefined) return null;
+  if (user === null) return <SignIn onSignIn={setUser} />;
+  // Remounting per account drops everything the previous user had loaded
+  return <Workspace key={user.name} user={user} onSignOut={signOut} />;
+}
+
+function Workspace({ user, onSignOut }) {
+  const [currentDocId, setCurrentDocId] = useState(null);
+  const [documents, setDocuments] = useState([]);
+  const [sharing, setSharing] = useState(false);
+  const current = documents.find((doc) => doc.id === currentDocId);
 
   const fetchDocuments = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/documents`);
-      const data = await response.json();
-      setDocuments(data);
+      setDocuments(await apiJson('/api/documents'));
     } catch (error) {
       console.error('Failed to fetch documents:', error);
     }
   };
 
+  useEffect(() => {
+    fetchDocuments();
+    // Documents shared by others appear when the window is used again
+    window.addEventListener('focus', fetchDocuments);
+    return () => window.removeEventListener('focus', fetchDocuments);
+  }, []);
+
+  const selectDocument = (id) => {
+    setSharing(false);
+    setCurrentDocId(id);
+  };
+
   const createDocument = async () => {
     try {
-      const response = await fetch(`${API_URL}/api/documents`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          title: `Document ${Date.now()}`,
-        }),
-      });
-      const doc = await response.json();
-      setCurrentDocId(doc.id);
+      const doc = await apiJson('/api/documents', { method: 'POST', body: { title: `Document ${Date.now()}` } });
+      selectDocument(doc.id);
       fetchDocuments();
     } catch (error) {
       console.error('Failed to create document:', error);
@@ -44,16 +66,18 @@ function App() {
 
   const deleteDocument = async (id) => {
     try {
-      await fetch(`${API_URL}/api/documents/${id}`, {
-        method: 'DELETE',
-      });
-      if (currentDocId === id) {
-        setCurrentDocId(null);
-      }
+      await apiJson(`/api/documents/${id}`, { method: 'DELETE' });
+      if (currentDocId === id) selectDocument(null);
       fetchDocuments();
     } catch (error) {
       console.error('Failed to delete document:', error);
     }
+  };
+
+  // The server closed the connection because the document is no longer available
+  const leaveDocument = () => {
+    selectDocument(null);
+    fetchDocuments();
   };
 
   return (
@@ -68,13 +92,25 @@ function App() {
         <DocumentList
           documents={documents}
           currentDocId={currentDocId}
-          onSelectDoc={setCurrentDocId}
+          onSelectDoc={selectDocument}
           onDeleteDoc={deleteDocument}
         />
+        <div className="account">
+          <span>{user.name}</span>
+          <button onClick={onSignOut}>Sign out</button>
+        </div>
       </div>
       <div className="main-content">
         {currentDocId ? (
-          <Editor key={currentDocId} docId={currentDocId} />
+          <>
+            {current?.role === 'owner' && (
+              <button className="share-toggle" onClick={() => setSharing(true)}>
+                Share
+              </button>
+            )}
+            {sharing && <ShareDialog docId={currentDocId} onClose={() => setSharing(false)} />}
+            <Editor key={currentDocId} docId={currentDocId} userName={user.name} onUnavailable={leaveDocument} />
+          </>
         ) : (
           <div className="empty-state">
             <h2>Select a document or create a new one to start editing</h2>
