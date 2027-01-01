@@ -1,5 +1,5 @@
 import { TOOLS } from './tools.js';
-import { SYSTEM } from './model.js';
+import { SYSTEM } from './prompt.js';
 
 // The address used in the README for llama-server. Ollama (:11434/v1) and LM Studio (:1234/v1) speak the same API.
 export const DEFAULT_BASE_URL = 'http://127.0.0.1:9931/v1';
@@ -84,6 +84,8 @@ export function createLocalModel({ baseUrl = DEFAULT_BASE_URL, model = 'local', 
         // Thinking is slow on a laptop; servers that do not know this field ignore it
         chat_template_kwargs: { enable_thinking: false },
       }),
+      // A redirect could carry the document to another host
+      redirect: 'error',
       signal,
     });
     if (!response.ok) {

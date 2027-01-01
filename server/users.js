@@ -1,9 +1,10 @@
-// Operator command: node users.js add|passwd|disable|claim NAME
+// Operator command: node users.js add|passwd|disable|claim NAME, or logout-all|events
 import Database from 'better-sqlite3';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { migrate } from './auth/schema.js';
-import { addUser, setPassword, disableUser, claimDocuments } from './auth/accounts.js';
+import { addUser, setPassword, disableUser, claimDocuments, endAllSessions } from './auth/accounts.js';
+import { listEvents } from './auth/events.js';
 
 // The password is never taken from the arguments, which other processes can see
 async function readPassword(prompt) {
@@ -52,11 +53,15 @@ const commands = {
     disableUser(db, name);
     return `Disabled ${name}`;
   },
+  'logout-all': async (db) => `Ended ${endAllSessions(db)} session(s)`,
+  events: async (db) =>
+    listEvents(db).map((e) => `${e.at}  ${e.kind.padEnd(16)} ${e.name}  ${e.address}`).join('\n'),
   claim: async (db) => `Gave ${claimDocuments(db, name)} document(s) to ${name}`,
 };
 
-if (!Object.hasOwn(commands, command) || !name) {
-  console.error('Usage: node users.js add|passwd|disable|claim NAME');
+const needsName = !['logout-all', 'events'].includes(command);
+if (!Object.hasOwn(commands, command) || (needsName && !name)) {
+  console.error('Usage: node users.js add|passwd|disable|claim NAME, or logout-all|events');
   process.exit(2);
 }
 

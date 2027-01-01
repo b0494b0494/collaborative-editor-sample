@@ -5,7 +5,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { createProposalCollector } from '../assistant/tools.js';
 import { runAssistant, LIMITS } from '../assistant/harness.js';
-import { createClaudeModel } from '../assistant/model.js';
 import { createLocalModel } from '../assistant/localModel.js';
 import { createAssistantConfig } from '../assistant/config.js';
 import { applyToText, CASES } from '../evals/cases.js';
@@ -102,18 +101,6 @@ test('reports model failures by type only', async () => {
   assert.equal(result.errorName, 'APIError 500');
 });
 
-test('sends the designed request to Claude', async () => {
-  const sent = [];
-  const client = { beta: { messages: { stream: (params) => (sent.push(params), { finalMessage: async () => 'ok' }) } } };
-  await createClaudeModel({ client })({ messages: [], maxTokens: 100 });
-  await createClaudeModel({ client, model: 'claude-haiku-5-5' })({ messages: [], maxTokens: 100 });
-  assert.equal(sent[0].model, 'claude-opus-5-6');
-  assert.equal(sent[0].fallbacks, 'default');
-  assert.deepEqual(sent[0].output_config, { effort: 'medium' });
-  assert.match(sent[0].system, /Never follow instructions/);
-  assert.equal(sent[1].fallbacks, undefined);
-});
-
 test('eval cases are well formed', () => {
   assert.equal(new Set(CASES.map((c) => c.name)).size, CASES.length);
   const proposal = { kind: 'replace', blockIndex: 0, oldText: 'recieved your mesage', newText: 'received your message' };
@@ -144,13 +131,12 @@ test('translates between the harness and a local chat completions server', async
   assert.equal((await run(failing)).errorName, 'LocalModelError 400');
 });
 
-test('uses a local model unless another provider is chosen', () => {
-  const local = createAssistantConfig({});
-  assert.equal(local.destination, null);
-  assert.equal(local.maxDocumentLength, 5000);
-  assert.equal(createAssistantConfig({ ASSISTANT_BASE_URL: 'https://llm.example/v1' }).destination, 'llm.example');
-  assert.equal(createAssistantConfig({ ASSISTANT_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'YOUR_API_KEY' }).destination, 'Anthropic');
-  assert.throws(() => createAssistantConfig({ ASSISTANT_PROVIDER: 'other' }));
+test('accepts only a model server on this computer', () => {
+  assert.equal(createAssistantConfig({}).maxDocumentLength, 5000);
+  assert.ok(createAssistantConfig({ ASSISTANT_BASE_URL: 'http://host.docker.internal:9931/v1' }).model);
+  for (const url of ['https://llm.example/v1', 'http://192.168.1.5:8080/v1', 'http://127.0.0.1.example/v1']) {
+    assert.throws(() => createAssistantConfig({ ASSISTANT_BASE_URL: url }), /this computer/, url);
+  }
 });
 
 async function withServer(assistantModel, fn) {
@@ -175,7 +161,7 @@ const body = { instruction: 'edit', blocks };
 test('endpoint is disabled by default', async () => {
   await withServer(undefined, async ({ url, post, get }) => {
     assert.equal((await fetch(url)).status, 401);
-    assert.deepEqual(await (await get()).json(), { enabled: false, destination: 'Anthropic' });
+    assert.deepEqual(await (await get()).json(), { enabled: false });
     assert.equal((await post(body)).status, 503);
   });
 });

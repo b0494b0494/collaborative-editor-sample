@@ -1,5 +1,7 @@
 # Requirements Document
 
+> Changed 2027-01-01: the assistant uses only a local model on the server computer. Statements below about Claude or another outside provider no longer apply.
+
 ## Project Description (Input)
 An AI assistant inside the collaborative editor. A user asks for a change, the assistant proposes edits, and only approved edits are applied. Includes an agent harness and evals, with low load on the developer's machine and controlled API cost.
 

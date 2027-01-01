@@ -6,19 +6,17 @@ export const MAX_DOCUMENT_LENGTH = 20_000;
 const MAX_BLOCKS = 1000;
 const MAX_RUNS_PER_HOUR = 20;
 
-// `model` is null while the assistant is disabled. `destination` names the outside
-// service that receives document text, or is null when the model is local.
+// `model` is null while the assistant is disabled
 export function createAssistantRouter({
   model,
   limits = LIMITS,
   maxDocumentLength = MAX_DOCUMENT_LENGTH,
-  destination = 'Anthropic',
 }) {
   const router = express.Router();
   let running = false;
   let startedAt = [];
 
-  router.get('/', (req, res) => res.json({ enabled: Boolean(model), destination }));
+  router.get('/', (req, res) => res.json({ enabled: Boolean(model) }));
 
   router.post('/proposals', express.json({ limit: '256kb' }), async (req, res, next) => {
     if (!model) return res.status(503).json({ error: 'The assistant is disabled' });

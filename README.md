@@ -56,10 +56,66 @@ With Docker, run `docker compose exec server node users.js add alice` instead.
 | `passwd NAME` | Set a new password, end the user's sessions, and re-enable a disabled account |
 | `disable NAME` | Block sign-in and end the user's sessions |
 | `claim NAME` | Give every document without an owner to this account |
+| `logout-all` | End every session |
+| `events` | Show recent sign-ins and failures |
+
+Users change their own password with **Password** in the sidebar.
 
 Documents created before accounts existed have no owner and are hidden until you run `claim`. Back up `server/database.db` before upgrading.
 
 A document is visible to its owner and to the users the owner adds with **Share**. Shared users can read and edit. Only the owner can delete or share.
+
+## LAN access over HTTPS
+
+Other devices on your home or office network can use the editor. [Caddy](https://caddyserver.com) serves it over HTTPS, and the app server itself listens only on this computer. Do not forward ports to it from the internet.
+
+```bash
+brew install caddy
+```
+
+To keep it inside the project instead, unpack the `mac_arm64` (or your platform's) archive from [Caddy's releases](https://github.com/caddyserver/caddy/releases) so that `.tools/caddy` exists, after checking it against the release's checksum file. Its certificate authority is then in `.tools/data/caddy/pki/authorities/local/`, including the private key, so do not share the `.tools` folder.
+
+```bash
+LAN_HOST=my-mac.local npm run lan -- users add alice
+```
+
+```bash
+LAN_HOST=my-mac.local npm run lan
+```
+
+`LAN_HOST` is the name or IPv4 address other devices will open. Press Ctrl+C to stop. The AI assistant is off in this mode. If ports 3001 or 1234 are taken, set `LAN_API_PORT` and `LAN_WS_PORT`.
+
+The database is in `data/`. To keep documents from `npm run dev`, stop both and copy `server/database.db` there first.
+
+The server runs under Node's permission model: it can read its own code, use `data/`, and cannot start programs. This limits what a bug can reach. It is not a strong barrier against hostile code, because the database driver needs native addons.
+
+### Running the server in a virtual machine
+
+For a stronger barrier, for example on a network with people you do not know, run the server and database in a small Linux VM ([Lima](https://lima-vm.io), 2 GiB, no access to your files):
+
+```bash
+brew install lima
+```
+
+```bash
+LAN_HOST=my-mac.local LAN_VM=true npm run lan
+```
+
+The first start downloads a Linux image and Node.js. Only committed files are copied into the VM. Accounts live in the VM's own database:
+
+```bash
+limactl shell --workdir=/ collab-editor sh -c 'cd "$HOME/app/server" && DB_DIR="$HOME/data" node users.js add alice'
+```
+
+Back up that database to this folder with `npm run lan -- backup`. Deleting the VM deletes it.
+
+### Trusting the certificate
+
+Caddy creates its own certificate authority on this computer. Copy only the **root certificate** (`root.crt`, on macOS in `~/Library/Application Support/Caddy/pki/authorities/local/`) to each device and mark it as trusted. Never copy `root.key`.
+
+A device that trusts this authority accepts any certificate it signs, **for any website**. Anyone who controls this computer could then impersonate websites to that device. Trust it only on devices you manage.
+
+To undo: remove the certificate from each device, stop LAN mode, and delete the `Caddy/pki/authorities/local` folder. If you used the VM, back up and then run `limactl delete collab-editor`.
 
 ## Tests
 
@@ -72,7 +128,7 @@ cd client && npm test
 
 ## AI assistant (optional)
 
-Type an instruction, review each proposed edit, and accept the ones you want. It is off by default. By default it uses a model on your own computer, so document text stays there and there is no API cost.
+Type an instruction, review each proposed edit, and accept the ones you want. It is off by default. It uses a model on your own computer, so document text stays there and there is no API cost.
 
 Start a model server. With [llama.cpp](https://github.com/ggml-org/llama.cpp), the first run downloads about 1.3 GB:
 
@@ -92,12 +148,11 @@ Ollama and LM Studio also work: set `ASSISTANT_BASE_URL` (for Ollama `http://127
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ASSISTANT_PROVIDER` | `local` | `local`, or `anthropic` to use Claude |
-| `ASSISTANT_BASE_URL` | `http://127.0.0.1:9931/v1` | Chat completions server for `local` |
+| `ASSISTANT_BASE_URL` | `http://127.0.0.1:9931/v1` | Chat completions server. It must be on this computer |
 | `ASSISTANT_MODEL` | provider default | Model name |
-| `ASSISTANT_MAX_DOCUMENT_CHARS` | 5000 local, 20000 Claude | Largest document accepted |
+| `ASSISTANT_MAX_DOCUMENT_CHARS` | 5000 | Largest document accepted |
 
-One request runs at a time, 20 per hour. With `ASSISTANT_PROVIDER=anthropic`, document text is sent to Anthropic and costs money; set `ANTHROPIC_API_KEY` (or sign in with `ant auth login`). The default Claude model is `claude-opus-5-6`.
+One request runs at a time, 20 per hour. There is no cloud AI option: document text is only sent to a model server on this computer.
 
 `cd server && npm run eval` runs the evaluation against the configured model.
 

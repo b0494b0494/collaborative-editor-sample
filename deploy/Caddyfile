@@ -1,0 +1,32 @@
+# The only part of the app that listens on the network. Started by deploy/lan.js.
+{
+	admin off
+	# Trusting the certificate authority is left to the operator
+	skip_install_trust
+	# Needed when devices connect by IP address
+	default_sni {$LAN_HOST}
+}
+
+https://{$LAN_HOST} {
+	tls internal
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		# Short, so that LAN mode can be undone
+		Strict-Transport-Security max-age=86400
+	}
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:{$API_PORT}
+	}
+	handle /ws/* {
+		reverse_proxy 127.0.0.1:{$WS_PORT}
+	}
+	handle {
+		root * "{$CLIENT_DIST}"
+		try_files {path} /index.html
+		file_server
+	}
+}

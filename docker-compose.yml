@@ -28,11 +28,9 @@ services:
       - HOST=0.0.0.0
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
       - ASSISTANT_ENABLED=${ASSISTANT_ENABLED:-false}
-      - ASSISTANT_PROVIDER=${ASSISTANT_PROVIDER:-local}
       - ASSISTANT_MODEL=${ASSISTANT_MODEL:-}
       # A model server running on the host computer
       - ASSISTANT_BASE_URL=${ASSISTANT_BASE_URL:-http://host.docker.internal:9931/v1}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
     depends_on:

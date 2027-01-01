@@ -1,5 +1,7 @@
 # Design Document: ai-writing-assistant
 
+> Changed 2027-01-01: the assistant uses only a local model on the server computer. Statements below about Claude or another outside provider no longer apply.
+
 ## Overview
 A user types an instruction in a side panel. The browser sends the document as a list of text blocks. A small agent harness on the server asks Claude for edits through three tools, validates each one, and returns the valid proposals. The browser applies a proposal only when the user accepts it.
 

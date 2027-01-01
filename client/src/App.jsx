@@ -3,6 +3,7 @@ import Editor from './components/Editor';
 import DocumentList from './components/DocumentList';
 import SignIn from './auth/SignIn.jsx';
 import ShareDialog from './auth/ShareDialog.jsx';
+import PasswordDialog from './auth/PasswordDialog.jsx';
 import { apiFetch, apiJson, SIGNED_OUT_EVENT } from './auth/api.js';
 import './App.css';
 
@@ -32,6 +33,7 @@ function Workspace({ user, onSignOut }) {
   const [currentDocId, setCurrentDocId] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [sharing, setSharing] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const current = documents.find((doc) => doc.id === currentDocId);
 
   const fetchDocuments = async () => {
@@ -97,9 +99,11 @@ function Workspace({ user, onSignOut }) {
         />
         <div className="account">
           <span>{user.name}</span>
+          <button onClick={() => setChangingPassword(true)}>Password</button>
           <button onClick={onSignOut}>Sign out</button>
         </div>
       </div>
+      {changingPassword && <PasswordDialog onClose={() => setChangingPassword(false)} />}
       <div className="main-content">
         {currentDocId ? (
           <>

@@ -12,6 +12,7 @@ export function createSessions(db, { ttlMs = SESSION_TTL_MS, now = Date.now } = 
     WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.disabled = 0
   `);
   const remove = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
+  const removeOthers = db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?');
   const purge = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
 
   return {
@@ -26,5 +27,6 @@ export function createSessions(db, { ttlMs = SESSION_TTL_MS, now = Date.now } = 
     lookup: (token) => (token ? (select.get(digest(token), now()) ?? null) : null),
     isValid: (tokenHash) => Boolean(select.get(tokenHash, now())),
     revoke: (tokenHash) => remove.run(tokenHash),
+    revokeOthers: (userId, keepTokenHash) => removeOthers.run(userId, keepTokenHash),
   };
 }

@@ -15,7 +15,8 @@ import { startServer } from '../app.js';
 import { migrate } from '../auth/schema.js';
 import { hashPassword, verifyPassword } from '../auth/passwords.js';
 import { createSessions } from '../auth/sessions.js';
-import { createThrottle } from '../auth/routes.js';
+import { createThrottle, loginCounters, readToken } from '../auth/routes.js';
+import { problems, serverSettings, permissionArgs } from '../../deploy/lan.js';
 import { seedUsers, signIn, login, PASSWORD } from './helpers.js';
 
 const redis = { publish: async () => {} };
@@ -141,14 +142,130 @@ test('delays repeated failures', async () => {
   const response = await login(server.port, 'alice');
   assert.equal(response.status, 429);
   assert.ok(Number(response.headers.get('retry-after')) > 0);
+});
 
+test('counts failures per pair, address and name', () => {
   let time = 0;
   const throttle = createThrottle(() => time);
-  for (let i = 0; i < 5; i++) assert.equal(throttle.attempt(['k']), 0);
-  assert.equal(throttle.attempt(['k']), 1);
-  time = 1000;
-  assert.equal(throttle.attempt(['k']), 0);
-  assert.equal(throttle.attempt(['k']), 2);
+  const fail = (address, name) => throttle.attempt(loginCounters(address, name));
+
+  // One device guessing one name does not lock that name out elsewhere
+  for (let i = 0; i < 5; i++) assert.equal(fail('a', 'alice'), 0);
+  assert.equal(fail('a', 'alice'), 1);
+  assert.equal(fail('b', 'alice'), 0);
+
+  // One device trying many names runs out of its own budget
+  for (let i = 0; i < 20; i++) assert.equal(fail('c', `user${i}`), 0);
+  assert.equal(fail('c', 'another'), 1);
+
+  // Many devices guessing one name are slowed, but never for more than 30 seconds
+  for (let i = 0; i < 40; i++) {
+    fail(`device${i}`, 'carol');
+    time += 30_000;
+  }
+  assert.equal(fail('last', 'carol'), 0);
+  assert.equal(fail('newest', 'carol'), 30);
+
+  // Idle counters are forgotten
+  time += 60 * 60 * 1000;
+  assert.equal(fail('a', 'alice'), 0);
+});
+
+test('keeps the address budget after a success', () => {
+  const throttle = createThrottle(() => 0);
+  const own = loginCounters('a', 'mallory');
+  for (let i = 0; i < 19; i++) assert.equal(throttle.attempt(loginCounters('a', `user${i}`)), 0);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(throttle.attempt(own), 0);
+    throttle.success(own);
+  }
+  assert.equal(throttle.attempt(loginCounters('a', 'victim')), 0);
+  assert.equal(throttle.attempt(loginCounters('a', 'victim')), 1);
+});
+
+test('lets a user change their password and ends their other sessions', async () => {
+  const id = await createDocument('alice');
+  const here = cookies.alice;
+  const elsewhere = await signIn(server.port, 'alice');
+  cookies.alice = elsewhere;
+  const socket = await open('alice', id);
+  cookies.alice = here;
+  const change = (current, next) => request('alice', 'POST', '/auth/password', { current, next });
+  assert.equal((await change('not the password', 'a-brand-new-password')).status, 403);
+  assert.equal((await change(PASSWORD, 'short')).status, 400);
+  assert.equal((await change(PASSWORD, 'a-brand-new-password')).status, 204);
+  assert.equal(await socket.closed, 4401);
+  assert.equal(await status('alice', 'GET', '/auth/me'), 200);
+  cookies.alice = elsewhere;
+  assert.equal(await status('alice', 'GET', '/auth/me'), 401);
+  assert.equal((await login(server.port, 'alice')).status, 401);
+  assert.equal((await login(server.port, 'alice', 'a-brand-new-password')).status, 200);
+});
+
+test('records sign-ins without passwords or unknown names', async () => {
+  await login(server.port, 'alice', 'a-wrong-secret-value');
+  await login(server.port, 'typed-password-here', 'whatever-it-was');
+  const listed = command(['events']).stdout;
+  assert.match(listed, /success +alice/);
+  assert.match(listed, /failure +alice/);
+  assert.match(listed, /failure +\(unknown\)/);
+  assert.doesNotMatch(listed, /a-wrong-secret-value|typed-password-here|whatever-it-was|test-only-password/);
+});
+
+test('ends every session on request', async () => {
+  const socket = await open('alice', await createDocument('alice'));
+  assert.equal(command(['logout-all']).status, 0);
+  assert.equal(await socket.closed, 4401);
+  assert.equal(await status('bob', 'GET', '/auth/me'), 401);
+});
+
+test('uses a host-only cookie and forwarded addresses only behind a local proxy', async () => {
+  assert.equal(readToken('session=a; __Host-session=b', true), 'b');
+  assert.equal(readToken('session=a', true), null);
+  const options = { dbPath: join(dir, 'database.db'), redis, port: 0, wsPort: 0, trustProxy: true };
+  await assert.rejects(startServer({ ...options, host: '0.0.0.0' }), /loopback/);
+
+  const proxied = await startServer({ ...options, cookieSecure: true });
+  const from = (address, password) =>
+    fetch(`http://127.0.0.1:${proxied.port}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': address },
+      body: JSON.stringify({ name: 'alice', password }),
+    });
+  for (let i = 0; i < 5; i++) await from('10.0.0.1', 'not the password');
+  assert.equal((await from('10.0.0.1', PASSWORD)).status, 429);
+  const other = await from('10.0.0.2', PASSWORD);
+  assert.equal(other.status, 200);
+  assert.match(other.headers.get('set-cookie'), /^__Host-session=[^;]+;.*Path=\/;.*HttpOnly; Secure; SameSite=Strict/);
+  await proxied.close();
+});
+
+test('refuses to start LAN mode without what it needs', () => {
+  const all = () => true;
+  assert.equal(problems({ LAN_HOST: 'my-mac.local' }, all).length, 0);
+  assert.equal(problems({ LAN_HOST: '192.168.1.5' }, all).length, 0);
+  for (const host of [undefined, 'localhost', '127.0.0.1', '0.0.0.0', 'a b', 'x;rm -rf /', 'https://x']) {
+    assert.equal(problems({ LAN_HOST: host }, all).length, 1, String(host));
+  }
+  assert.equal(problems({ LAN_HOST: 'my-mac.local' }, () => false).length, 1);
+  assert.equal(problems({ LAN_HOST: 'my-mac.local', LAN_VM: 'true' }, () => false).length, 2);
+  assert.equal(serverSettings('my-mac.local').HOST, '127.0.0.1');
+  assert.equal(serverSettings('my-mac.local').COOKIE_SECURE, 'true');
+});
+
+test('limits the LAN server to its code and data', () => {
+  const serverDir = fileURLToPath(new URL('..', import.meta.url));
+  const script = `
+    const { readFileSync, writeFileSync } = require('fs');
+    const denied = (fn) => { try { fn(); return false; } catch (err) { return err.code === 'ERR_ACCESS_DENIED'; } };
+    console.log(JSON.stringify([
+      denied(() => readFileSync(${JSON.stringify(join(serverDir, '..', 'README.md'))})),
+      denied(() => writeFileSync(${JSON.stringify(join(serverDir, 'app.js.new'))}, '')),
+      denied(() => require('child_process').spawnSync('true')),
+      denied(() => writeFileSync(${JSON.stringify(join(dir, 'ok'))}, '')),
+    ]));`;
+  const result = spawnSync(process.execPath, [...permissionArgs(serverDir, dir), '-e', script], { encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(result.stdout), [true, true, true, false], result.stderr);
 });
 
 test('drops cursor names that are not the account name', async () => {
