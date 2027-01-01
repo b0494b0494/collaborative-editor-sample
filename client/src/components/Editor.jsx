@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -6,64 +6,14 @@ import Collaboration from '@tiptap/extension-collaboration';
 import CollaborationCursor from '@tiptap/extension-collaboration-cursor';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
+import AssistantPanel from '../assistant/AssistantPanel';
 import './Editor.css';
 
-function Editor({ docId }) {
-  const [connectionStatus, setConnectionStatus] = useState('connecting');
-  const ydocRef = useRef(null);
-  const providerRef = useRef(null);
-  const [isReady, setIsReady] = useState(false);
-
-  useEffect(() => {
-    if (!docId) return;
-
-    // Create Yjs document
-    const ydoc = new Y.Doc();
-    ydocRef.current = ydoc;
-
-    // Create WebSocket provider
-    const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:1234';
-    const provider = new WebsocketProvider(
-      wsUrl,
-      `?doc=${docId}`,
-      ydoc
-    );
-
-    providerRef.current = provider;
-
-    // Monitor connection status
-    const handleStatus = (event) => {
-      setConnectionStatus(event.status);
-      if (event.status === 'connected' && provider.awareness) {
-        setIsReady(true);
-      }
-    };
-
-    provider.on('status', handleStatus);
-
-    // Check if provider is already ready
-    const checkReady = () => {
-      if (provider && provider.awareness) {
-        setIsReady(true);
-        setConnectionStatus('connected');
-      } else {
-        // Wait a bit and check again
-        setTimeout(checkReady, 50);
-      }
-    };
-    
-    checkReady();
-
-    return () => {
-      provider.off('status', handleStatus);
-      provider.destroy();
-      ydoc.destroy();
-    };
-  }, [docId]);
-
-  // Build extensions array conditionally with useMemo
-  const extensions = useMemo(() => {
-    const baseExtensions = [
+// Mounted only once the Yjs document and provider exist, so the editor can never
+// be bound to a stale or temporary document
+function CollaborativeContent({ ydoc, provider, user }) {
+  const editor = useEditor({
+    extensions: [
       StarterKit.configure({
         history: false, // Yjs handles history
       }),
@@ -71,35 +21,46 @@ function Editor({ docId }) {
         placeholder: 'Start typing... Use / for commands',
       }),
       Collaboration.configure({
-        document: ydocRef.current || new Y.Doc(),
+        document: ydoc,
       }),
-    ];
-
-    // Only add CollaborationCursor when provider and awareness are ready
-    if (isReady && providerRef.current && providerRef.current.awareness) {
-      baseExtensions.push(
-        CollaborationCursor.configure({
-          provider: providerRef.current,
-          user: {
-            name: `User ${Math.random().toString(36).substr(2, 9)}`,
-            color: `#${Math.floor(Math.random() * 16777215).toString(16)}`,
-          },
-        })
-      );
-    }
-
-    return baseExtensions;
-  }, [isReady, docId]);
-
-  const editor = useEditor({
-    extensions,
+      CollaborationCursor.configure({ provider, user }),
+    ],
     editorProps: {
       attributes: {
         class: 'tiptap-editor',
       },
     },
-    editable: isReady && ydocRef.current && providerRef.current,
-  }, [isReady, docId, extensions]);
+  });
+
+  return (
+    <>
+      <EditorContent editor={editor} />
+      <AssistantPanel editor={editor} />
+    </>
+  );
+}
+
+function Editor({ docId }) {
+  const [connectionStatus, setConnectionStatus] = useState('connecting');
+  const [session, setSession] = useState(null);
+
+  useEffect(() => {
+    const ydoc = new Y.Doc();
+    const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:1234';
+    const provider = new WebsocketProvider(wsUrl, `?doc=${encodeURIComponent(docId)}`, ydoc);
+    const user = {
+      name: `User ${Math.random().toString(36).slice(2, 8)}`,
+      color: `#${Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, '0')}`,
+    };
+
+    provider.on('status', (event) => setConnectionStatus(event.status));
+    setSession({ ydoc, provider, user });
+
+    return () => {
+      provider.destroy();
+      ydoc.destroy();
+    };
+  }, [docId]);
 
   return (
     <div className="editor-container">
@@ -113,8 +74,9 @@ function Editor({ docId }) {
       </div>
       <div className="editor-wrapper">
         <div className="editor-content">
-          {editor && <EditorContent editor={editor} />}
-          {!isReady && (
+          {session ? (
+            <CollaborativeContent key={session.ydoc.clientID} {...session} />
+          ) : (
             <div style={{ padding: '40px', textAlign: 'center', color: '#666' }}>
               Connecting to server...
             </div>
