@@ -40,6 +40,27 @@ npm run install:all
 npm run dev
 ```
 
+## Accounts
+
+Everyone signs in with their own account. There is no registration screen: the person who runs the server creates accounts, and types each password at a prompt (12 characters or more).
+
+```bash
+node server/users.js add alice
+```
+
+With Docker, run `docker compose exec server node users.js add alice` instead.
+
+| Command | Effect |
+|---|---|
+| `add NAME` | Create an account |
+| `passwd NAME` | Set a new password, end the user's sessions, and re-enable a disabled account |
+| `disable NAME` | Block sign-in and end the user's sessions |
+| `claim NAME` | Give every document without an owner to this account |
+
+Documents created before accounts existed have no owner and are hidden until you run `claim`. Back up `server/database.db` before upgrading.
+
+A document is visible to its owner and to the users the owner adds with **Share**. Shared users can read and edit. Only the owner can delete or share.
+
 ## Tests
 
 No network or API key is needed.
@@ -82,11 +103,12 @@ One request runs at a time, 20 per hour. With `ASSISTANT_PROVIDER=anthropic`, do
 
 ## Configuration
 
-All ports are published on localhost only, and there is no authentication yet. Do not expose the app to a network you do not trust.
+All ports are published on localhost only. The app does not provide HTTPS, so passwords and session cookies travel unencrypted: do not expose it to a network without HTTPS in front of it, and then set `COOKIE_SECURE=true`. Open the page and reach the API by the same host name, or the session cookie is not sent. Other web apps on that host name also receive the cookie.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `HOST` | `127.0.0.1` | Address the server listens on |
+| `COOKIE_SECURE` | `false` | Send the session cookie over HTTPS only |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to connect |
 
 ## Features

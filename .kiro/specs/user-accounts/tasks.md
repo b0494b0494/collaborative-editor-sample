@@ -1,0 +1,52 @@
+# Implementation Plan
+
+- [x] 1. Foundation
+- [x] 1.1 Add the tables and the additive migration
+  - `users`, `sessions`, `shares`, and `documents.owner_id` when missing
+  - Done when a test upgrades a database of the current version and document content is unchanged
+  - _Requirements: 5.1, 5.3_
+- [x] 1.2 Add password hashing and sessions
+  - scrypt with stored parameters, at most 2 at once; hashed session tokens with expiry
+  - Done when tests cover right and wrong passwords, length limits and expiry
+  - _Requirements: 1.3, 1.4, 2.5_
+- [x] 1.3 Add the operator command
+  - `add`, `passwd`, `disable`, `claim`; password from a hidden prompt or standard input
+  - Done when a test runs each command and no password appears in its output
+  - _Requirements: 1.1, 1.5, 5.2_
+
+- [x] 2. Server
+- [x] 2.1 Add sign-in, sign-out, current user and throttling
+  - Cookie settings as designed; one message for every failure; no registration route
+  - Done when tests cover success, each failure, repeated failure and sign-out
+  - _Requirements: 1.2, 2.1, 2.2, 2.3, 2.4_
+- [x] 2.2 Require a session and enforce access on documents and the assistant
+  - Server-made ids; remove the document caches; CORS with credentials
+  - Done when every route is tested as visitor, owner, collaborator and stranger, and the existing tests sign in
+  - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5_
+- [x] 2.3 Add the sharing routes
+  - Done when an owner can add and remove a user and others cannot
+  - _Requirements: 4.1, 4.3_
+- [x] 2.4 Protect the real-time connection
+  - Check the upgrade, disconnect on removal and sign-out, recheck every 5 seconds, drop forged names
+  - Done when tests cover refusal, each kind of disconnect and a forged name
+  - _Requirements: 2.4, 2.5, 3.1, 4.2, 4.4_
+
+- [x] 3. Client
+- [x] 3.1 Add sign-in and sign-out
+  - `api.js` sends credentials and builds addresses from `location.hostname`; an expired session returns to sign-in
+  - Done when the client builds and the signed-out app shows only the sign-in form
+  - _Requirements: 2.1, 2.2, 2.4, 3.1_
+- [x] 3.2 Add sharing and account names on cursors
+  - Owner-only share dialog and delete button
+  - Done when the client builds and cursors show the account name
+  - _Requirements: 3.5, 4.1, 4.2, 4.3, 4.4_
+
+- [x] 4. Validation and documentation
+- [x] 4.1 Document setup and update Docker and steering
+  - README: create an account, claim old documents, HTTPS warning; steering no longer says there is no authentication
+  - Done when the README steps work on a fresh database
+  - _Requirements: 1.1, 5.2_
+- [x] 4.2 Run two users end to end in the browser
+  - Use two throwaway test accounts on a fresh local database
+  - Done when sharing, editing and removal behave as required
+  - _Requirements: 3.3, 4.1, 4.2, 4.4_

@@ -1,0 +1,51 @@
+.sign-in {
+  margin: 15vh auto;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sign-in label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sign-in input,
+.sign-in button,
+.share-dialog input {
+  padding: 8px;
+  font: inherit;
+}
+.share-dialog {
+  position: fixed;
+  top: 70px;
+  right: 24px;
+  z-index: 20;
+  width: 260px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.share-header,
+.share-dialog li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.share-dialog ul {
+  list-style: none;
+  padding: 0;
+}
+.share-dialog form {
+  display: flex;
+  gap: 8px;
+}
+.share-dialog input {
+  min-width: 0;
+  flex: 1;
+}
+[role='alert'] {
+  color: #b00020;
+}

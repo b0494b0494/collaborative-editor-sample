@@ -37,6 +37,8 @@ console.log(assistant ? `AI assistant enabled (${assistant.name})` : 'AI assista
 const server = await startServer({
   assistant: assistant ?? { model: null },
   dbPath: join(process.env.DB_DIR || __dirname, 'database.db'),
+  // Set when the app is served over HTTPS
+  cookieSecure: process.env.COOKIE_SECURE === 'true',
   redis,
   // Listen on loopback unless a host is set explicitly (Docker sets 0.0.0.0)
   host: process.env.HOST || '127.0.0.1',

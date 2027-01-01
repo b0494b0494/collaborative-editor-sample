@@ -9,4 +9,5 @@ A real-time collaborative rich text editor (Notion-like), used as a sample appli
 ## Principles
 - Editing must never depend on optional features (cache, AI) being available
 - Keep resource use low: the app shares the developer's machine with other work
-- There is no authentication yet; the app is for localhost use only
+- People sign in with accounts the operator creates; every document operation checks access
+- Without HTTPS in front of it, the app is for localhost use only

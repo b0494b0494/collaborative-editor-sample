@@ -10,6 +10,7 @@ import { createLocalModel } from '../assistant/localModel.js';
 import { createAssistantConfig } from '../assistant/config.js';
 import { applyToText, CASES } from '../evals/cases.js';
 import { startServer } from '../app.js';
+import { seedUsers, signIn } from './helpers.js';
 
 const blocks = [
   { index: 0, type: 'paragraph', text: 'The cat sat. The cat slept.' },
@@ -155,12 +156,14 @@ test('uses a local model unless another provider is chosen', () => {
 async function withServer(assistantModel, fn) {
   const dir = mkdtempSync(join(tmpdir(), 'assistant-test-'));
   const redis = { get: async () => null, setex: async () => {}, del: async () => {}, publish: async () => {} };
+  await seedUsers(join(dir, 'test.db'), ['alice']);
   const server = await startServer({ dbPath: join(dir, 'test.db'), redis, port: 0, wsPort: 0, assistant: { model: assistantModel } });
+  const Cookie = await signIn(server.port, 'alice');
   const url = `http://127.0.0.1:${server.port}/api/assistant`;
   const post = (body, options = {}) =>
-    fetch(`${url}/proposals`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...options });
+    fetch(`${url}/proposals`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie }, body: JSON.stringify(body), ...options });
   try {
-    await fn({ url, post });
+    await fn({ url, post, get: () => fetch(url, { headers: { Cookie } }) });
   } finally {
     await server.close();
     rmSync(dir, { recursive: true, force: true });
@@ -170,8 +173,9 @@ async function withServer(assistantModel, fn) {
 const body = { instruction: 'edit', blocks };
 
 test('endpoint is disabled by default', async () => {
-  await withServer(undefined, async ({ url, post }) => {
-    assert.deepEqual(await (await fetch(url)).json(), { enabled: false, destination: 'Anthropic' });
+  await withServer(undefined, async ({ url, post, get }) => {
+    assert.equal((await fetch(url)).status, 401);
+    assert.deepEqual(await (await get()).json(), { enabled: false, destination: 'Anthropic' });
     assert.equal((await post(body)).status, 503);
   });
 });

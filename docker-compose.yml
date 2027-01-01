@@ -26,6 +26,7 @@ services:
       - NODE_ENV=development
       - DB_DIR=/app/data
       - HOST=0.0.0.0
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
       - ASSISTANT_ENABLED=${ASSISTANT_ENABLED:-false}
       - ASSISTANT_PROVIDER=${ASSISTANT_PROVIDER:-local}
       - ASSISTANT_MODEL=${ASSISTANT_MODEL:-}
@@ -49,8 +50,6 @@ services:
       - server
     environment:
       - NODE_ENV=development
-      - VITE_API_URL=http://localhost:3001
-      - VITE_WS_URL=ws://localhost:1234
     restart: unless-stopped
     volumes:
       - ./client/src:/app/src

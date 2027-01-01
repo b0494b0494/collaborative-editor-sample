@@ -19,17 +19,19 @@ function DocumentList({ documents, currentDocId, onSelectDoc, onDeleteDoc }) {
                 {new Date(doc.updated_at).toLocaleDateString('en-US')}
               </div>
             </div>
-            <button
-              className="delete-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (window.confirm('Are you sure you want to delete this document?')) {
-                  onDeleteDoc(doc.id);
-                }
-              }}
-            >
-              ?
-            </button>
+            {doc.role === 'owner' && (
+              <button
+                className="delete-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (window.confirm('Are you sure you want to delete this document?')) {
+                    onDeleteDoc(doc.id);
+                  }
+                }}
+              >
+                ?
+              </button>
+            )}
           </div>
         ))
       )}
